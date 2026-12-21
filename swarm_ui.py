@@ -1,0 +1,1061 @@
+#!/usr/bin/env python3
+"""swarm.py를 프로젝트별 탭으로 띄우고 진행 상황을 보는 로컬 화면.
+
+  python3 swarm_ui.py                     # 지금 폴더의 프로젝트를 열고 브라우저 실행
+  python3 swarm_ui.py ~/code/a ~/code/b   # 여러 프로젝트를 한 번에
+
+스웜.app은 이 파일을 --app으로 실행한다. swarm.py와 같은 폴더에 둘 것. 이 컴퓨터(127.0.0.1)에서만 접속된다.
+화면을 닫거나 이 서버를 꺼도 돌고 있는 작업은 계속된다.
+"""
+import argparse, base64, hashlib, hmac, html, json, os, plistlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from urllib.request import Request, urlopen
+
+import accounts, swarm
+
+HERE = Path(__file__).resolve().parent
+CONF = Path.home() / ".swarm-ui.json"
+LIVE = Path.home() / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소. 본인만 읽을 수 있게 저장
+BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py"))).hexdigest()[:12]
+SEEN = [time.time()]
+CHATTING = set()
+TOKEN, LOCK, CHILDREN = secrets.token_urlsafe(24), threading.RLock(), {}
+VENDOR = {n: c for n, (c, _) in swarm.ENGINES.items()}
+
+
+class Bad(Exception):
+    pass
+
+
+# ---------- 프로젝트 목록 ----------
+def load():
+    try:
+        return json.loads(CONF.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"projects": {}}
+
+
+def save(c):
+    tmp = CONF.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(CONF)
+
+
+def add_project(path):
+    p = Path(path.strip()).expanduser()
+    if not p.is_dir():
+        raise Bad(f"폴더를 찾을 수 없음: {p}")
+    try:
+        top = str(Path(swarm.git(p, "rev-parse", "--show-toplevel").strip()).resolve())
+        swarm.git(top, "rev-parse", "HEAD")
+    except swarm.SwarmError:
+        raise Bad("커밋이 하나 이상 있는 git 저장소여야 함. 그 폴더에서 git init 후 첫 커밋을 만들 것")
+    with LOCK:
+        c = load()
+        c["projects"].setdefault(top, {})
+        save(c)
+    return top
+
+
+def project(q):
+    p = q.get("p", "")
+    if p not in load()["projects"]:
+        raise Bad("등록되지 않은 프로젝트")
+    return Path(p)
+
+
+def runs_dir(repo):
+    return repo.parent / f"{repo.name}-swarm"
+
+
+def run_root(repo, rid):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{6}(-[0-9]+)?", rid or ""):
+        raise Bad("잘못된 실행 이름")
+    return runs_dir(repo) / rid
+
+
+def new_id(repo):
+    base, n = time.strftime("%m%d-%H%M%S"), 1
+    rid = base
+    while (runs_dir(repo) / rid).exists():
+        n += 1
+        rid = f"{base}-{n}"
+    (runs_dir(repo) / rid).mkdir(parents=True)
+    return rid
+
+
+# ---------- 실행 상태 ----------
+def alive(root):
+    child = CHILDREN.get(str(root))
+    if child:
+        return child.poll() is None
+    try:      # 화면 서버를 다시 켠 경우: pid가 정말 이 실행인지 명령줄까지 확인
+        pid = int((root / "run.pid").read_text())
+        cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+        return "swarm.py" in cmd and root.name in cmd
+    except (OSError, ValueError):
+        return False
+
+
+def events(root):
+    out = []
+    try:
+        with open(root / "events.jsonl", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass       # 쓰는 도중인 마지막 줄
+    except OSError:
+        pass
+    return out
+
+
+def status(root, ev):
+    ph = [e for e in ev if e["k"] == "phase"]
+    last = ph[-1] if ph else {"name": ""}
+    if alive(root):
+        return "running"
+    n = last["name"]
+    if n in ("error", "stopped") and (root / "plan.json").exists() and not any(e["name"] == "run" for e in ph):
+        return "planned"      # 계획 수정이 실패하거나 멈춤: 고치기 전 계획이 그대로 유효
+    if n == "planned":
+        return "planned"
+    if n == "done":
+        return "done" if last["merged"] == last["total"] else "attention"
+    return n if n in ("error", "stopped") else "error"
+
+
+def meta(root):
+    try:
+        return json.loads((root / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def put_meta(root, **kw):
+    (root / "meta.json").write_text(json.dumps({**meta(root), **kw}, ensure_ascii=False), encoding="utf-8")
+
+
+def goal_of(root, ev):
+    return meta(root).get("goal") or next((e["goal"] for e in ev if e.get("goal")), "터미널에서 실행한 작업")
+
+
+def list_runs(repo):
+    d = runs_dir(repo)
+    if not d.is_dir():
+        return []
+    res = []
+    found = [x for x in d.iterdir() if (x / "events.jsonl").exists() or (x / "meta.json").exists()]
+    for r in sorted(found, key=lambda x: (x / "meta.json" if (x / "meta.json").exists() else x / "events.jsonl").stat().st_mtime,
+                    reverse=True)[:30]:
+        ev = events(r)
+        res.append({"id": r.name, "goal": goal_of(r, ev), "status": status(r, ev)})
+    return res
+
+
+def spawn(repo, rid, args):
+    root = run_root(repo, rid)
+    with open(root / "console.log", "ab") as log:
+        p = subprocess.Popen([sys.executable, str(HERE / "swarm.py"), *args, "--run-id", rid], cwd=str(repo),
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    (root / "run.pid").write_text(str(p.pid))
+    CHILDREN[str(root)] = p
+
+
+def tail(path, n=60_000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - n))
+            s = f.read().decode("utf-8", "replace")
+            return s if size <= n else "(앞부분 생략)\n" + s.split("\n", 1)[-1]
+    except OSError:
+        return ""
+
+
+def readable(text):
+    """Claude의 stream-json을 사람이 읽을 줄로 바꾼다. 다른 CLI 출력은 그대로."""
+    out = []
+    for line in text.splitlines():
+        try:
+            d = json.loads(line)
+            assert isinstance(d, dict) and "type" in d
+        except (ValueError, AssertionError):
+            out.append(line)
+            continue
+        if d["type"] == "assistant":
+            for b in d.get("message", {}).get("content", []):
+                if b.get("type") == "text":
+                    out.append(b["text"])
+                elif b.get("type") == "tool_use":
+                    i = b.get("input", {})
+                    out.append(f"[{b.get('name')}] " + str(i.get("file_path") or i.get("command") or i.get("pattern") or "")[:200])
+    return "\n".join(out)
+
+
+# ---------- 테스트/준비 명령 추정 ----------
+GUESS = {}
+
+
+def guess(repo):
+    """커밋된 파일을 보고 정한 (테스트, 준비, 근거). 에이전트는 HEAD를 복사한 폴더에서 일하므로 커밋 안 된 파일은 보지 않는다."""
+    try:
+        head = swarm.git(repo, "rev-parse", "HEAD").strip()
+        if GUESS.get(str(repo), ("",))[0] != head:
+            GUESS[str(repo)] = (head, detect(repo))
+        return GUESS[str(repo)][1]
+    except (swarm.SwarmError, OSError):
+        return "", "", ""
+
+
+def detect(repo):
+    files = [f for f in swarm.git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0") if f]
+    marks = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "Package.swift", "Gemfile", "gradlew", "pom.xml", "Makefile")
+    tops = [""] + sorted({f.split("/")[0] + "/" for f in files if f.count("/") == 1 and f.split("/")[1] in marks})
+    for d in tops:                    # 맨 위 폴더 먼저, 없으면 한 단계 아래
+        here = {f[len(d):] for f in files if f.startswith(d)}
+        got = detect_dir(repo, d, here)
+        if got:
+            test, setup, why = got
+            cd = f"cd {shlex.quote(d.rstrip('/'))} && " if d else ""
+            return cd + test, cd + setup if setup else "", (d if d else "") + why
+    return "true", "", "테스트를 못 찾아서 리뷰로만 확인해"
+
+
+def detect_dir(repo, d, here):
+    read = lambda f: swarm.git(repo, "show", f"HEAD:{d}{f}")
+    if "package.json" in here:
+        try:
+            pkg = json.loads(read("package.json"))
+        except ValueError:
+            pkg = {}
+        pkg = pkg if isinstance(pkg, dict) else {}
+        s, deps = pkg.get("scripts") or {}, {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+        pm, setup = next(((p, c) for f, p, c in (
+            ("pnpm-lock.yaml", "pnpm", "pnpm install --frozen-lockfile"),
+            ("yarn.lock", "yarn", "yarn install --immutable" if ".yarnrc.yml" in here else "yarn install --frozen-lockfile"),
+            ("bun.lock", "bun", "bun install --frozen-lockfile"), ("bun.lockb", "bun", "bun install --frozen-lockfile"),
+            ("package-lock.json", "npm", "npm ci"), ("npm-shrinkwrap.json", "npm", "npm ci")) if f in here), ("npm", "npm install" if deps else ""))
+        if s.get("test") and "no test specified" not in s["test"]:
+            return ("bun run test" if pm == "bun" else f"{pm} test"), setup, "package.json의 test 스크립트"
+        for k in ("typecheck", "type-check", "check-types", "build", "lint", "check"):
+            if s.get(k):
+                return f"{pm} run {k}", setup, f"package.json에 test가 없어서 {k} 스크립트로 확인"
+        if "typescript" in deps and "tsconfig.json" in here:
+            return "npx tsc --noEmit", setup, "test 스크립트가 없어서 타입 검사로 확인"
+    tests = any(re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", f) for f in here)
+    if here & {"pyproject.toml", "requirements.txt", "setup.py"} or tests:
+        run, setup = next(((a, b) for f, a, b in (("uv.lock", "uv run ", "uv sync"), ("poetry.lock", "poetry run ", "poetry install")) if f in here), ("", ""))
+        if not run:
+            inst = "-r requirements.txt" if "requirements.txt" in here else "-e ." if here & {"pyproject.toml", "setup.py"} else ""
+            run = ".venv/bin/python -m "
+            setup = f"python3 -m venv .venv && echo '*' > .venv/.gitignore && .venv/bin/pip install -q pytest {inst}".strip()
+        if tests:
+            return run + "pytest -q", setup, "파이썬 테스트 파일"
+        return "python3 -m compileall -q -x '[.]venv' .", "", "파이썬 테스트가 없어서 문법만 확인"
+    for f, test, setup, why in (
+            ("Cargo.toml", "cargo test", "", "Cargo.toml"), ("go.mod", "go test ./...", "", "go.mod"),
+            ("Package.swift", "swift test" if any(x.startswith("Tests/") for x in here) else "swift build", "", "Package.swift"),
+            ("gradlew", "./gradlew test", "", "gradlew"), ("pom.xml", "mvn -q test", "", "pom.xml")):
+        if f in here:
+            return test, setup, why
+    if "Gemfile" in here and any(x.startswith("spec/") for x in here):
+        return "bundle exec rspec", "bundle install", "Gemfile과 spec 폴더"
+    if "Makefile" in here and re.search(r"^test:", read("Makefile"), re.M):
+        return "make test", "", "Makefile의 test"
+    proj = next((x.split("/")[0] for x in sorted(here) if re.match(r"[^/]+\.xcodeproj/", x)), None)
+    if proj:
+        return f"xcodebuild -quiet -project {shlex.quote(proj)} -alltargets build CODE_SIGNING_ALLOWED=NO", "", "Xcode 프로젝트가 빌드되는지 확인"
+
+
+# ---------- API ----------
+def api_projects(q):
+    res = []
+    for p, conf in load()["projects"].items():
+        repo = Path(p)
+        rs = list_runs(repo) if repo.is_dir() else []
+        st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
+        res.append({"path": p, "name": repo.name, "status": st, "runs": rs,
+                    **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
+    return {"projects": res}
+
+
+def api_run(q):
+    repo = project(q)
+    root = run_root(repo, q.get("run"))
+    ev = events(root)
+    plan = None
+    try:
+        plan = json.loads((root / "plan.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    for e in ev:
+        if e["k"] == "call":
+            e["vendor"] = VENDOR.get(e["engine"], "")
+            if e["st"] == "ok" and "-review-" in e["id"]:
+                try:
+                    e["verdict"] = json.loads(e["out"])["verdict"]
+                except (ValueError, KeyError):
+                    pass
+            e.pop("out", None)
+        if e["k"] == "test":
+            e.pop("out", None)
+    return {"id": root.name, "goal": goal_of(root, ev), "status": status(root, ev), "events": ev, "plan": plan,
+            "owners": [*swarm.BUILD, *(e for e in swarm.ENGINES if e not in swarm.BUILD)], "chat": chat_log(root), "thinking": str(root) in CHATTING, "console": tail(root / "console.log", 8000), "now": time.time()}
+
+
+def api_log(q):
+    root = run_root(project(q), q.get("run"))
+    name, final = q.get("id", ""), ""
+    if name.startswith("test:"):
+        _, tid, n = name.split(":")
+        return {"live": "", "final": next((e["out"] for e in events(root) if e["k"] == "test" and e["id"] == tid and str(e["n"]) == n), "실행 중")}
+    base = (root / "logs").resolve()
+    f = (base / name).resolve()
+    if base not in f.parents:
+        raise Bad("잘못된 로그")
+    for e in events(root):
+        if e["k"] == "call" and e["id"] == name:
+            final = e.get("out") or e.get("msg") or ""
+    return {"live": readable(tail(f.with_suffix(".live"), 400_000))[-60_000:], "final": final}
+
+
+def api_diff(q):
+    repo = project(q)
+    root = run_root(repo, q.get("run"))
+    b = f"swarm/{root.name}/integration"
+    return {"diff": swarm.git(repo, "diff", "--stat", "-p", f"HEAD...{b}")[:300_000]}
+
+
+def api_add(q):
+    return {"path": add_project(q.get("path", ""))}
+
+
+def api_dirs(q):
+    """앱 안에서 폴더를 고를 때 쓰는 하위 폴더 목록. git 저장소를 먼저 보여준다."""
+    if q.get("path", "").strip():
+        p = Path(q["path"].strip()).expanduser()
+    else:
+        last = [Path(x).parent for x in reversed(load()["projects"])]
+        p = next((d for d in last + [Path.home() / n for n in ("code", "Developer", "Projects", "dev")] if d.is_dir()), Path.home())
+    if not p.is_dir():
+        raise Bad(f"폴더를 찾을 수 없음: {p}")
+    p, res = p.resolve(), []
+    try:
+        with os.scandir(p) as it:
+            for e in it:
+                try:
+                    if not e.name.startswith(".") and e.is_dir():
+                        res.append({"name": e.name, "path": e.path, "git": os.path.exists(os.path.join(e.path, ".git"))})
+                except OSError:
+                    pass
+    except PermissionError:
+        raise Bad(f"macOS가 이 폴더를 막고 있음: {p}. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 허용할 것")
+    res.sort(key=lambda d: (not d["git"], d["name"].lower()))
+    return {"path": str(p), "up": str(p.parent) if p.parent != p else None, "home": str(Path.home()), "git": (p / ".git").exists(), "dirs": res[:1000]}
+
+
+def api_remove(q):
+    with LOCK:
+        c = load()
+        c["projects"].pop(q.get("p"), None)
+        save(c)
+    return {}
+
+
+def api_plan(q):
+    repo, goal = project(q), q.get("goal", "").strip()
+    if not goal:
+        raise Bad("할 일을 입력할 것")
+    rid = new_id(repo)
+    (run_root(repo, rid) / "meta.json").write_text(json.dumps({"goal": goal}, ensure_ascii=False), encoding="utf-8")
+    spawn(repo, rid, ["plan", " " + goal if goal.startswith("-") else goal] + ([] if q.get("scout", True) else ["--no-scout"]))
+    return {"run": rid}
+
+
+def put_plan(root, plan):
+    tmp = root / "plan.json.tmp"
+    tmp.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(root / "plan.json")
+
+
+def api_start(q):
+    repo, test, setup = project(q), str(q.get("test") or "").strip(), str(q.get("setup") or "").strip()
+    root = run_root(repo, q.get("run"))
+    if not test:
+        raise Bad("테스트 명령을 입력할 것. 예: npm test")
+    try:
+        swarm.validate(q["plan"])
+    except swarm.SwarmError as e:
+        raise Bad(f"계획 오류: {e}")
+    with LOCK:
+        if alive(root):
+            raise Bad("이미 실행 중")
+        c = load()
+        conf = c["projects"][str(repo)]
+        conf.pop("test", None), conf.pop("setup", None)
+        if (test, setup) != guess(repo)[:2]:      # 직접 고친 것만 기억한다. 그래야 저장소가 바뀌면 추정도 따라간다
+            conf.update(test=test, setup=setup)
+        save(c)
+        rid, goal, base = root.name, goal_of(root, events(root)), meta(root).get("base")
+        if (root / "wt").exists():      # 이미 실행한 계획이면 새 실행으로
+            rid = new_id(repo)
+            root = run_root(repo, rid)
+            put_meta(root, goal=goal, **({"base": base} if base else {}))
+        put_plan(root, {**q["plan"], "test": test, "setup": setup})
+        spawn(repo, rid, ["run", str(root / "plan.json"), f"--test={test}"] + ([f"--setup={setup}"] if setup else []) + ([f"--base={base}"] if base else []))
+    return {"run": rid}
+
+
+# ---------- 채팅 ----------
+ACTIONS = {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["service", "tool", "args", "summary"], "properties": {
+    "service": {"type": "string"}, "tool": {"type": "string"}, "args": {"type": "string"}, "summary": {"type": "string"}}}}
+CHAT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["kind", "reply", "task", "instruction", "actions"], "properties": {"actions": ACTIONS,
+    "kind": {"type": "string", "enum": ["answer", "change"]}, "reply": {"type": "string"},
+    "task": {"type": "string"}, "instruction": {"type": "string"}}}
+
+
+def chat_log(root):
+    out = []
+    try:
+        for x in (root / "chat.jsonl").read_text(encoding="utf-8").splitlines():
+            out.append(json.loads(x))
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def say(root, who, text, **kw):
+    with LOCK, open(root / "chat.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": time.time(), "who": who, "text": text, **kw}, ensure_ascii=False) + "\n")
+
+
+def summary(root, ev, st):
+    tasks = {}
+    for e in ev:
+        if e["k"] == "task":
+            tasks.setdefault(e["id"], {}).update(stage=e["stage"], why=e.get("why", ""))
+        elif e["k"] == "call" and e["st"] != "start" and e["task"]:
+            tasks.setdefault(e["task"], {}).setdefault("calls", []).append(
+                f"{e['id'].split('/')[-1]}: " + str(e.get("out") or e.get("msg") or "")[-700:])
+    for t in tasks.values():
+        t["calls"] = t.get("calls", [])[-4:]
+    errors = [e["msg"] for e in ev if e["k"] == "phase" and e["name"] == "error"]
+    return json.dumps({"상태": st, "작업별": tasks, "오류": errors[-1:]}, ensure_ascii=False)
+
+
+WHO = {"claude": "opus", "codex": "astra", "agy": "neon", "grok": "grok"}
+JOB = {"claude": "계획, 리뷰", "codex": "구현", "agy": "수정, 보조 리뷰", "grok": "정찰"}
+
+
+def api_crew(q):
+    """CLI 하나의 로그인 상태를 지금 다시 확인한다. 화면이 네 개를 동시에 부르고 끝나는 대로 보여준다."""
+    c = q.get("cli")
+    if c not in swarm.CLIS:
+        raise Bad("모르는 CLI")
+    try:
+        state, text = swarm.subscription(c, True)
+        if c == "agy" and state in ("ok", "unknown"):      # 모델 이름이 바뀌면 호출이 전부 실패하므로 미리 알려준다
+            have = swarm.sh(["agy", "models"], Path.home(), timeout=30, env=swarm.clean_env())[1].split()
+            gone = [m for a, m in swarm.ENGINES.values() if a == "agy" and m not in have]
+            if have and gone:
+                state, text = "models", "쓸 수 없는 모델: " + ", ".join(gone)
+    except (swarm.SwarmError, OSError, subprocess.TimeoutExpired):
+        state, text = "unknown", "응답이 없어서 확인하지 못함"
+    return {"cli": c, "job": JOB[c], "login": swarm.LOGIN[c], "state": state, "text": text}
+
+
+def api_plugins(q):
+    """CLI 하나(또는 gh)에 연결된 플러그인의 지금 상태. 프로젝트마다 설정이 다를 수 있어 그 폴더에서 묻는다."""
+    c = q.get("cli")
+    cwd = project(q) if q.get("p") else Path.home()
+    try:
+        if c == "gh":
+            if not shutil.which("gh"):
+                return {"cli": c, "items": []}
+            rc, out, err = swarm.sh(["gh", "auth", "status", "--hostname", "github.com"], cwd, timeout=30)
+            who = re.search(r"account (\S+)", out + err)
+            return {"cli": c, "items": [["github", "ok", f"{who[1]} 계정" if who else "연결됨"] if rc == 0 else ["github", "auth", "로그인 필요"]]}
+        if c not in swarm.CLIS:
+            raise Bad("모르는 CLI")
+        return {"cli": c, "items": swarm.plugins(c, cwd)}
+    except (swarm.SwarmError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as e:
+        return {"cli": c, "items": [], "err": type(e).__name__}
+
+
+# 아이콘은 이 Mac에 설치된 앱에서 읽는다. (번들 ID, 앱 이름) 앞에 있는 것부터 찾는다
+APPS = {"claude": (("com.anthropic.claudefordesktop",), ("Claude",)),
+        "codex": (("com.openai.codex",), ("Codex", "ChatGPT")),
+        "agy": (("com.google.antigravity",), ("Antigravity",)),
+        "grok": (("ai.x.grok",), ("Grok Build", "Grok", "Grok Bot"))}
+ICONS = {}
+JXA = """ObjC.import('AppKit');function run(a){const i=$.NSWorkspace.sharedWorkspace.iconForFile(a[0]);
+const r=$.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel($(),256,256,8,4,true,false,$('NSCalibratedRGBColorSpace'),0,0);
+$.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(r));
+i.drawInRectFromRectOperationFraction($.NSMakeRect(0,0,256,256),$.NSMakeRect(0,0,0,0),2,1);
+r.representationUsingTypeProperties(4,$.NSDictionary.dictionary).writeToFileAtomically($(a[1]),true)}"""
+
+
+def installed():
+    res = []
+    for d in (Path("/Applications"), Path.home() / "Applications"):
+        for app in [*d.glob("*.app"), *d.glob("*/*.app")]:
+            try:
+                info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+                res.append((app, str(info.get("CFBundleIdentifier")), str(info.get("CFBundleIconFile") or "")))
+            except Exception:      # 남이 만든 앱의 Info.plist라 어떤 식으로든 깨져 있을 수 있다. 그 앱만 건너뛴다
+                pass
+    return res
+
+
+def icon_png(app, icns):
+    """앱 아이콘을 PNG로. macOS가 보여주는 아이콘을 먼저 쓰고, 안 되면 앱 안의 icns 파일을 변환한다."""
+    src = app / "Contents/Resources" / (icns if icns.endswith(".icns") else icns + ".icns")
+    with tempfile.TemporaryDirectory() as t:
+        out = Path(t) / "i.png"
+        why = ""
+        for cmd in (["osascript", "-l", "JavaScript", "-e", JXA, str(app), str(out)], ["sips", "-s", "format", "png", "-Z", "256", str(src), "--out", str(out)]):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                b = out.read_bytes() if out.exists() else b""
+                if b.startswith(b"\x89PNG"):
+                    return b
+                why += f" {cmd[0]}: {(r.stderr or r.stdout).strip()[:160]}"
+            except (OSError, subprocess.TimeoutExpired) as e:
+                why += f" {cmd[0]}: {type(e).__name__}"
+        raise Bad(why.strip())
+
+
+# 서비스 아이콘: 설치된 앱에서 읽고, 없으면 그 서비스 홈페이지의 아이콘을 받는다
+SVC = {"github": (("com.github.GitHubClient",), ("GitHub Desktop",), ("https://github.com/fluidicon.png", "https://github.githubassets.com/favicons/favicon.png", "https://github.com/apple-touch-icon.png")),
+       "notion": (("notion.id",), ("Notion",), ("https://www.notion.com/apple-touch-icon.png", "https://www.notion.so/images/logo-ios.png", "https://www.notion.com/favicon.ico")),
+       "linear": (("com.linear",), ("Linear",), ("https://linear.app/apple-touch-icon.png", "https://linear.app/favicon.ico")),
+       "sentry": ((), ("Sentry",), ("https://sentry.io/apple-touch-icon.png", "https://sentry.io/favicon.ico"))}
+SVC_ICONS = {}
+
+
+def api_svcicons(q):
+    if not SVC_ICONS:
+        have = installed() if sys.platform == "darwin" else []
+        for s, (ids, names, urls) in SVC.items():
+            hit = [a for i in ids for a in have if a[1] == i] + [a for n in names for a in have if a[0].stem == n]
+            b = None
+            try:
+                b = icon_png(hit[0][0], hit[0][2]) if hit else None
+            except Bad:
+                pass
+            for u in () if b else urls:
+                try:
+                    with urlopen(Request(u, headers={"User-Agent": "Mozilla/5.0 swarm-app"}), timeout=8, context=accounts._ctx()) as r:
+                        got = r.read(1_000_000)
+                    if got.startswith((b"\x89PNG", b"\0\0\1\0")):
+                        b = got
+                        break
+                except (OSError, ValueError):
+                    pass
+            if b:
+                kind = "png" if b.startswith(b"\x89PNG") else "x-icon"
+                SVC_ICONS[s] = f"data:image/{kind};base64," + base64.b64encode(b).decode()
+    return {"icons": SVC_ICONS}
+
+
+def api_icons(q):
+    miss = {}
+    if sys.platform == "darwin" and not ICONS:
+        have = installed()
+        for c, (ids, names) in APPS.items():
+            hit = [a for i in ids for a in have if a[1] == i] + [a for n in names for a in have if a[0].stem == n]
+            if not hit:
+                continue
+            try:
+                ICONS[c] = "data:image/png;base64," + base64.b64encode(icon_png(hit[0][0], hit[0][2])).decode()
+            except Bad as e:
+                miss[c] = str(e)
+    return {"icons": ICONS, "miss": miss}
+
+
+# ---------- 밖에 쓰기(노션 글, 깃헙 이슈와 PR): 모델은 제안만 하고, 사용자가 내용을 보고 누르면 앱이 그대로 실행한다 ----------
+GH_WRITE = {("issue", x) for x in ("create", "comment", "edit", "close", "reopen")} | {("pr", x) for x in ("create", "comment", "edit", "ready", "close", "reopen")}
+ACTING = set()
+
+
+def write_help(repo, root):
+    """지금 쓸 수 있는 곳만 모델에게 알려준다."""
+    out = []
+    for s in accounts.connected():
+        try:
+            w = [t for t, ro in accounts.tools(s).items() if not ro]
+            out.append(f"  - service={s}, tool은 {', '.join(w)} 중 하나, args는 그 도구의 입력을 담은 JSON 객체")
+        except accounts.AccountError:
+            pass
+    if swarm.github_ready(repo):
+        out.append(f"  - service=github, tool=gh, args는 gh 뒤에 올 인자의 JSON 문자열 배열. {', '.join(sorted(' '.join(x) for x in GH_WRITE))}만 됨. "
+                   f"본문은 --body로. 이번 결과로 PR을 만들 때는 --head swarm/{root.name}/integration 을 쓰면 앱이 브랜치도 올려 줌")
+    if not out:
+        return "- actions: 빈 배열. 쓸 수 있게 연결된 서비스가 없어. 밖에 써 달라고 하면 왼쪽 위 플러그인에서 계정을 연결하라고 해."
+    return ("- actions: 사용자가 노션에 쓰기, 이슈나 PR 만들기처럼 밖에 쓰는 일을 시켰을 때만 채워(그때 kind=answer). 아니면 빈 배열. 쓰기 도구를 직접 부르지 마. "
+            "네가 적은 내용을 사용자가 보고 실행을 누르면 앱이 그대로 보내. 그러니 했다고 말하지 말고, 자리표시자 없이 완성된 내용을 적어.\n"
+            "  summary는 무엇을 어디에 하는지 한 줄.\n" + "\n".join(out))
+
+
+def clean_actions(raw):
+    """(쓸 수 있는 제안, 버린 이유)"""
+    ok, bad = [], []
+    for a in raw if isinstance(raw, list) else []:
+        try:
+            s, tool, args = a["service"], a["tool"], json.loads(a["args"])
+            if s == "github":
+                assert isinstance(args, list) and all(isinstance(x, str) for x in args) and tuple(args[:2]) in GH_WRITE, "허용되지 않은 gh 명령"
+                assert not any(re.match(r"--body-file|-[A-Za-z]*F|--web|-w$|--editor|-e$|--recover", x) for x in args[2:]), "허용되지 않은 gh 옵션"
+            else:
+                assert s in accounts.connected() and accounts.tools(s).get(tool) is False and isinstance(args, dict), "연결되지 않은 서비스거나 없는 도구"
+            ok.append({"id": secrets.token_hex(6), "service": s, "tool": tool, "args": args, "summary": str(a["summary"])[:300]})
+        except (AssertionError, KeyError, TypeError, ValueError, accounts.AccountError) as e:
+            bad.append(str(e) or "형식 오류")
+    return ok[:10], bad
+
+
+def say_with(root, r, by, **kw):
+    acts, bad = clean_actions(r.get("actions"))
+    if bad:
+        kw["did"] = "; ".join(filter(None, [kw.get("did"), f"제안 {len(bad)}개는 쓸 수 없어서 뺐어: {bad[0]}"]))
+    if acts:
+        kw["actions"] = acts
+    return say(root, "bot", r["reply"], by=by, **kw)
+
+
+def api_act(q):
+    """화면에서 누른 제안 하나를 실행하거나 접는다. 실행할 내용은 화면이 아니라 저장된 제안에서 읽는다."""
+    repo = project(q)
+    root, aid = run_root(repo, q.get("run")), str(q.get("id"))
+    log = chat_log(root)
+    act = next((a for m in log if m.get("who") == "bot" for a in m.get("actions") or [] if a["id"] == aid), None)
+    if not act:
+        raise Bad("없는 제안")
+    with LOCK:
+        if aid in ACTING or any(m.get("ref") == aid and m.get("st") != "fail" for m in log):
+            raise Bad("이미 처리했어")
+        ACTING.add(aid)
+    try:
+        if not q.get("ok"):
+            say(root, "act", "안 하기로 함", ref=aid, st="no")
+            return {}
+        try:
+            if act["service"] == "github":
+                args = act["args"]
+                head = next((args[i + 1] for i, x in enumerate(args[:-1]) if x in ("--head", "-H")), "")
+                if args[:2] == ["pr", "create"] and re.fullmatch(r"swarm/[\w-]+/integration", head):
+                    swarm.git(repo, "push", "-u", "origin", head)
+                rc, out, err = swarm.sh(["gh", *args], repo, timeout=120, env={**swarm.clean_env(), "GH_PROMPT_DISABLED": "1"})
+                if rc:
+                    raise swarm.SwarmError((err or out).strip()[:500])
+            else:
+                out = accounts.use(act["service"], act["tool"], act["args"])
+            url = re.search(r"https://[^\s\"'<>)\\\]]+", out)
+            say(root, "act", "했어", ref=aid, st="ok", url=url[0] if url else "")
+        except (swarm.SwarmError, accounts.AccountError, OSError) as e:
+            say(root, "act", str(e)[:500], ref=aid, st="fail")
+        return {}
+    finally:
+        ACTING.discard(aid)
+
+
+# ---------- 계정 연결 ----------
+LOGINS = {}
+
+
+def api_accounts(q):
+    s = q.get("s")
+    if s not in accounts.SERVICES:
+        raise Bad("모르는 서비스")
+    if s not in accounts.connected():
+        w = LOGINS.get(s) or {}
+        return {"s": s, "state": "wait" if w.get("wait") and time.time() - w["t"] < 900 else "off", "text": w.get("err", "")}
+    try:
+        t = accounts.tools(s, True)
+        return {"s": s, "state": "ok", "text": f"읽기 {sum(t.values())}개, 쓰기 {len(t) - sum(t.values())}개 기능"}
+    except accounts.AccountError as e:
+        return {"s": s, "state": "fail", "text": str(e)}
+
+
+def api_connect(q):
+    s = q.get("s")
+    if s not in accounts.SERVICES:
+        raise Bad("모르는 서비스")
+    try:
+        url = accounts.begin(s, f"http://localhost:{SERVER[0].server_port}/oauth/callback")
+    except (accounts.AccountError, ValueError, KeyError) as e:
+        raise Bad(f"연결을 시작하지 못했어. {e}")
+    LOGINS[s] = {"wait": True, "t": time.time()}
+    if not webbrowser.open(url):
+        raise Bad("브라우저를 열지 못했어")
+    return {}
+
+
+def api_disconnect(q):
+    if q.get("s") not in accounts.SERVICES:
+        raise Bad("모르는 서비스")
+    accounts.disconnect(q["s"])
+    LOGINS.pop(q["s"], None)
+    return {}
+
+
+def oauth_callback(q):
+    """로그인을 마친 브라우저가 돌아오는 곳. state가 맞아야만 받는다."""
+    sid = (accounts.PENDING.get(q.get("state", "")) or {}).get("sid")
+    if not sid:
+        return "만료된 요청이야. 스웜에서 연결을 다시 눌러줘."
+    name = accounts.SERVICES[sid][0]
+    try:
+        if not q.get("code"):
+            accounts.PENDING.pop(q["state"], None)
+            raise accounts.AccountError("로그인을 취소했어")
+        accounts.finish(q["state"], q["code"])
+        LOGINS[sid] = {}
+        return f"{name} 연결됐어. 이 창은 닫고 스웜으로 돌아가."
+    except (accounts.AccountError, ValueError, KeyError) as e:
+        LOGINS[sid] = {"t": time.time(), "err": str(e)[:200]}
+        return f"{name} 연결에 실패했어. {e}"
+
+
+NAME = {"opus": "Opus 5.5", "astra": "Astra", "sol": "Sol", "neon": "Neon", "carbon": "Carbon", "helium": "Helium", "orchestrator": "Orchestrator", "grok": "Grok 4.7"}
+EDIT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["kind", "reply", "actions", "tasks", "context", "test", "setup", "review", "checks"], "properties": {"actions": ACTIONS, "context": {"type": "string"},
+    "kind": {"type": "string", "enum": ["answer", "edit"]}, "reply": {"type": "string"}, "tasks": swarm.PLAN_SCHEMA["properties"]["tasks"],
+    "test": {"type": "string"}, "setup": {"type": "string"},
+    "review": {"type": "array", "items": {"type": "string"}}, "checks": {"type": "array", "items": {"type": "string"}}}}
+
+
+def edit_plan(repo, root, text, to):
+    """실행 전 계획을 말로 고친다. 모델이 고친 전체를 돌려주면 검사한 뒤 바로 바꾼다. 실행은 사용자가 누를 때만 된다."""
+    old = json.loads((root / "plan.json").read_text(encoding="utf-8"))
+    g = guess(repo)
+    now = {"tasks": old["tasks"], "context": old.get("context") or "", "test": old.get("test") or g[0], "setup": old.get("setup", g[1]), "review": old.get("review") or [], "checks": old.get("checks") or []}
+    said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-8:])
+    prompt = f"""너는 여러 코딩 모델에게 일을 나눠 맡기는 앱의 담당자야. 아직 실행하지 않은 계획을 사용자의 말대로 고쳐. 파일은 읽기만 해.
+마지막 말이 질문이면 kind=answer, 바꾸라는 말이면 kind=edit. 어느 쪽이든 나머지 칸에는 (고친) 전체 값을 채워. 부탁하지 않은 것은 한 글자도 바꾸지 마.
+- reply: 친근한 반말 1~2문장. 바꾼 것이나 답만.
+- tasks: 작업 목록. owner는 {', '.join(f'{k}({v})' for k, v in NAME.items())} 중 하나. "코덱스"는 astra, "클로드"는 opus, "제미나이"나 "agy"는 carbon, "그록"은 grok. paths에 와일드카드 금지.
+- context: 모든 모델에게 같이 넘기는 참고 자료. 노션이나 깃헙 내용을 참고하라고 하면 직접 읽어서, 필요한 내용을 출처 제목이나 링크와 함께 사실 그대로 옮겨 적어. 읽지 못했으면 지어내지 말고 reply에서 못 읽었다고 해.
+- test: 작업마다 돌릴 확인 명령. setup: 그 전에 한 번 돌릴 준비 명령(없으면 빈 문자열). 명령을 바꾸라고 하면 저장소에 실제로 있는 스크립트인지 확인해.
+- review: 먼저 쓸 리뷰 모델 목록(같은 이름 사용). 빈 목록이면 자동. 코드를 쓴 회사의 모델은 리뷰에서 자동으로 빠진다.
+- checks: 리뷰에서 꼭 볼 것을 한 줄씩.
+{write_help(repo, root)}
+목표: {goal_of(root, events(root))}
+<now>
+{json.dumps(now, ensure_ascii=False, indent=1)}
+</now>
+<chat>
+{said}
+</chat>"""
+    err = ""
+    for e in [WHO[to]] if to in WHO else swarm.PLAN:
+        try:
+            (root / "logs").mkdir(exist_ok=True)
+            new = swarm.call(e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
+            assert isinstance(new, dict) and new.get("kind") in ("answer", "edit") and isinstance(new.get("reply"), str), "형식 오류"
+            by = swarm.ENGINES[e][0]
+            if new["kind"] == "answer":
+                return say_with(root, new, by)
+            out = {**old, "tasks": swarm.validate(new), "context": str(new.get("context") or "").strip(), "test": str(new["test"]).strip() or now["test"], "setup": str(new["setup"]).strip(),
+                   "review": [x for x in new["review"] if x in swarm.ENGINES], "checks": [str(x).strip() for x in new["checks"] if str(x).strip()]}
+            break
+        except (swarm.SwarmError, AssertionError, KeyError, TypeError) as x:
+            err = str(x)
+    else:
+        return say(root, "bot", f"고치지 못해서 계획을 그대로 뒀어. {err}", bad=True)
+    with LOCK:
+        if alive(root):
+            return say(root, "bot", "그사이 실행이 시작돼서 바꾸지 못했어. 지금 말하면 실행 중인 작업에 전달할게.", bad=True)
+        put_plan(root, out)
+    say_with(root, new, by, did=changes(now, out) or "바뀐 것 없음")
+
+
+def changes(a, b):
+    """모델의 말이 아니라 실제로 달라진 값을 비교해서 알려준다."""
+    A, B, res = {t["id"]: t for t in a["tasks"]}, {t["id"]: t for t in b["tasks"]}, []
+    res += [f"{i} 뺌" for i in A if i not in B] + [f"{i} 추가" for i in B if i not in A]
+    for i in A.keys() & B.keys():
+        if A[i]["owner"] != B[i]["owner"]:
+            res.append(f"{i} 담당 {NAME[B[i]['owner']]}")
+        res += [f"{i} {w}" for k, w in (("goal", "목표"), ("paths", "경로"), ("acceptance", "완료 조건"), ("depends_on", "순서")) if A[i][k] != B[i][k]]
+    if a["context"] != b["context"]:
+        res.append("참고 자료" if b["context"] else "참고 자료 뺌")
+    if a["test"] != b["test"]:
+        res.append(f"테스트 명령 {b['test']}")
+    if a["setup"] != b["setup"]:
+        res.append(f"준비 명령 {b['setup'] or '없음'}")
+    if a["review"] != b["review"]:
+        res.append("리뷰 " + (", ".join(NAME[x] for x in b["review"]) or "자동"))
+    if a["checks"] != b["checks"]:
+        res.append(f"검토 사항 {len(b['checks'])}개")
+    return "바뀐 것: " + ", ".join(res) if res else ""
+
+
+def answer(repo, root, text, to, edit=False):
+    engines = [WHO[to]] if to in WHO else swarm.PLAN
+    by = "claude"
+    try:
+        ev = events(root)
+        st = status(root, ev)
+        if (edit or st == "planned") and st != "running" and (root / "plan.json").exists():
+            return edit_plan(repo, root, text, to)
+        does = {"planned": "계획을 고침", "running": "아직 끝나지 않은 작업의 다음 모델 호출에 지시로 전달"}.get(st, "지금 결과 위에서 이어 할 새 작업의 계획을 만듦")
+        try:
+            plan = (root / "plan.json").read_text(encoding="utf-8")
+        except OSError:
+            plan = "(아직 없음)"
+        said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-12:])
+        prompt = f"""너는 사용자의 컴퓨터에 설치된 Codex, Claude Code, Antigravity(agy), Grok Build를 각 구독으로 실행해 함께 일하게 하는 앱에서, 진행을 맡아 사용자와 채팅하는 담당자야. 코드는 읽기만 하고 고치지 마.
+사용자의 마지막 말이 질문이면 kind=answer, 무언가를 바꾸거나 시키는 말이면 kind=change.
+change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 말하지 마.
+- reply: 사용자에게 할 답. 친근한 반말, 1~4문장, 아래 자료나 코드로 확인한 사실만. 모르면 모른다고 해.
+- instruction: change일 때 작업할 모델이 이것만 보고도 알 수 있는 구체적인 지시. 노션이나 깃헙에서 읽은 내용이 필요하면 여기에 옮겨 적어. 사용자가 말하지 않은 요구는 더하지 마. answer면 빈 문자열.
+- task: 특정 작업 하나에만 해당하면 그 id, 아니면 빈 문자열.
+{write_help(repo, root)}
+목표: {goal_of(root, ev)}
+<plan>
+{plan}
+</plan>
+<progress>
+{summary(root, ev, st)}
+</progress>
+<chat>
+{said}
+</chat>"""
+        cwd, err, r = swarm.based_on(repo, f"swarm/{root.name}/integration"), "", None
+        for e in engines:
+            by = swarm.ENGINES[e][0]
+            try:
+                (root / "logs").mkdir(exist_ok=True)
+                r = swarm.call(e, prompt, cwd, root / "logs" / f"chat-{int(time.time() * 1000)}-{e}.log", False, CHAT_SCHEMA, True)
+                assert isinstance(r, dict) and r.get("kind") in ("answer", "change") and isinstance(r.get("reply"), str)
+                break
+            except (swarm.SwarmError, AssertionError) as x:
+                r, err = None, str(x) or "형식 오류"
+        if not r:
+            return say(root, "bot", f"답을 받지 못했어. {err}", bad=True)
+        want = str(r.get("instruction") or "").strip() or text
+        if r["kind"] == "answer":
+            return say_with(root, r, by)
+        change(repo, root, r["reply"], want, str(r.get("task") or ""), by)
+    except Exception as x:
+        say(root, "bot", f"처리하지 못했어. {x}", bad=True)
+    finally:
+        CHATTING.discard(str(root))
+
+
+def change(repo, root, reply, want, task, by):
+    """상태는 답을 기다리는 사이 바뀔 수 있어 여기서 다시 확인한다."""
+    ev = events(root)
+    st, base = status(root, ev), meta(root).get("base")
+    ran = next((e for e in reversed(ev) if e["k"] == "phase" and e["name"] == "run"), None)
+    if st == "running":
+        if not ran:
+            return say(root, "bot", "아직 계획을 세우는 중이라 반영하지 못했어. 계획이 나오면 다시 말해줘.", bad=True)
+        stage = {e["id"]: e["stage"] for e in ev if e["k"] == "task"}
+        left = [t["id"] for t in ran["tasks"] if stage.get(t["id"]) not in ("ready", "merged", "human")]
+        to = [task] if task in {t["id"] for t in ran["tasks"]} else []
+        if not (set(to) & set(left) if to else left):
+            return say(root, "bot", f"{to[0] if to else '모든 작업'}은 이미 구현이 끝나서 반영하지 못했어. 실행이 끝난 뒤 다시 말하면 이어서 할게.", bad=True)
+        with LOCK, open(root / "notes.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"task": to[0] if to else "", "text": want}, ensure_ascii=False) + "\n")
+        return say(root, "bot", reply, by=by, did=f"{', '.join(to or left)}의 다음 호출부터 전달")
+    if st == "planned" or (not ran and (root / "plan.json").exists()):
+        say(root, "bot", reply, by=by, did="계획 수정을 요청함")
+        return spawn(repo, root.name, ["plan", " " + goal_of(root, ev), f"--revise={want}"] + ([f"--base={base}"] if base else []))
+    rid = new_id(repo)
+    new = run_root(repo, rid)
+    mine = f"swarm/{root.name}/integration"
+    has = any(e["k"] == "task" and e["stage"] == "merged" for e in ev)
+    base = mine if has else base
+    put_meta(new, goal=want, **({"base": base} if base else {}))
+    say(new, "bot", reply, by=by, did="이전 결과 위에서 이어감" if has else "")
+    say(root, "bot", reply, by=by, did="이어서 할 작업을 만듦", run=rid)
+    spawn(repo, rid, ["plan", " " + want] + ([f"--base={base}"] if base else []))
+
+
+def api_chat(q):
+    repo, text = project(q), str(q.get("text", "")).strip()[:8000]
+    if not text:
+        raise Bad("내용을 입력할 것")
+    if not q.get("run"):
+        return api_plan({**q, "goal": text})
+    root = run_root(repo, q["run"])
+    if not root.is_dir():
+        raise Bad("없는 작업")
+    with LOCK:
+        if str(root) in CHATTING:
+            raise Bad("앞의 말에 답하는 중")
+        CHATTING.add(str(root))
+    try:
+        edit = bool(q.get("edit")) and not alive(root)
+        if q.get("plan") and (edit or status(root, events(root)) == "planned"):      # 화면에서 고치던 계획을 잃지 않게 먼저 저장
+            swarm.validate(json.loads(json.dumps(q["plan"])))
+            put_plan(root, q["plan"])
+        say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "")
+    except BaseException:
+        CHATTING.discard(str(root))
+        raise
+    threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), daemon=True).start()
+    return {}
+
+
+def api_stop(q):
+    root = run_root(project(q), q.get("run"))
+    if alive(root):
+        os.kill(int((root / "run.pid").read_text()), signal.SIGTERM)
+    return {}
+
+
+def api_quit(q):
+    if CHATTING:
+        raise Bad("답하는 중")
+    threading.Timer(0.3, SERVER[0].shutdown).start()
+    return {}
+
+
+SERVER = []
+GET = {"accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
+POST = {"act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body, ctype="application/json"):
+        b = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        for k, v in (("Content-Type", ctype + "; charset=utf-8"), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"),
+                     ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer")):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(b)
+
+    def handle_api(self, table, q):
+        # 명령을 실행하는 서버라서, 다른 웹사이트가 몰래 호출하지 못하게 Host와 토큰을 모두 확인
+        port = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.reply(403, {"error": "허용되지 않은 주소"})
+        if not hmac.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+            return self.reply(403, {"error": "앱이 새로 열려서 이 창은 끊겼어. 닫고 새 창을 써줘"})
+        SEEN[0] = time.time()
+        fn = table.get(urlparse(self.path).path.removeprefix("/api/"))
+        if not fn:
+            return self.reply(404, {"error": "없음"})
+        try:
+            self.reply(200, fn(q))
+        except (Bad, swarm.SwarmError) as e:
+            self.reply(400, {"error": str(e)})
+        except Exception as e:
+            self.reply(500, {"error": repr(e)})
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/":
+            return self.reply(200, (HERE / "swarm_ui.html").read_bytes(), "text/html")
+        if u.path == "/oauth/callback" and self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            msg = html.escape(oauth_callback({k: v[0] for k, v in parse_qs(u.query).items()}))
+            return self.reply(200, f"<!doctype html><meta charset=utf-8><title>스웜</title><body style='background:#000;color:#f4f4f6;font:20px/30px -apple-system,sans-serif;display:grid;place-items:center;height:90vh'><p>{msg}</p>".encode(), "text/html")
+        if u.path == "/favicon.ico":
+            return self.reply(204, b"")
+        self.handle_api(GET, {k: v[0] for k, v in parse_qs(u.query).items()})
+
+    def do_POST(self):
+        try:
+            q = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2_000_000)) or b"{}")
+            assert isinstance(q, dict)
+        except (ValueError, AssertionError):
+            return self.reply(400, {"error": "잘못된 요청"})
+        self.handle_api(POST, q)
+
+
+def running():
+    """이미 켜져 있는 화면이 있으면 그 정보."""
+    try:
+        d = json.loads(LIVE.read_text())
+        urlopen(Request(f"http://127.0.0.1:{int(d['port'])}/api/projects", headers={"X-Token": d["token"]}), timeout=3).read()
+        return d
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def show(url, app):
+    """앱으로 열면 주소창 없는 Chrome 창을, 없으면 기본 브라우저를 쓴다."""
+    if app and sys.platform == "darwin":
+        for name in ("Google Chrome", "Microsoft Edge", "Brave Browser"):
+            if subprocess.run(["open", "-na", name, "--args", f"--app={url}", "--window-size=1280,860"], capture_output=True).returncode == 0:
+                return
+    webbrowser.open(url)
+
+
+def idle_exit(srv):
+    """창을 모두 닫고 5분이 지나면 서버만 끈다. 돌고 있는 작업은 별도 프로세스라 계속된다."""
+    while True:
+        time.sleep(20)
+        if time.time() - SEEN[0] > 300 and not CHATTING:
+            return srv.shutdown()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="스웜 진행 화면")
+    ap.add_argument("paths", nargs="*")
+    ap.add_argument("--port", type=int, default=7788)
+    ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--app", action="store_true", help="앱 창으로 열고, 창을 닫으면 잠시 뒤 스스로 종료")
+    a = ap.parse_args()
+    for p in a.paths or ([] if a.app else ["."]):
+        try:
+            add_project(p)
+        except Bad as e:
+            if a.paths:
+                print(f"건너뜀 {p}: {e}")
+    old = running()
+    if old and old.get("build") == BUILD:
+        url = f"http://127.0.0.1:{old['port']}/#t={old['token']}"
+        print(f"이미 켜져 있음: {url}", flush=True)
+        return None if a.no_open else show(url, a.app)
+    if old:      # 앱을 새 버전으로 바꾼 경우: 예전 화면 서버만 끈다
+        try:
+            urlopen(Request(f"http://127.0.0.1:{old['port']}/api/quit", data=b"{}", headers={"X-Token": old["token"]}), timeout=3).read()
+            time.sleep(1.5)
+        except OSError:
+            pass
+    srv = None
+    for port in range(a.port, a.port + 10):
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if not srv:
+        sys.exit(f"{a.port}번부터 10개 포트를 모두 쓰는 중. --port로 다른 번호를 지정할 것")
+    SERVER.append(srv)
+    fd = os.open(LIVE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"port": port, "token": TOKEN, "build": BUILD}, f)
+    url = f"http://127.0.0.1:{port}/#t={TOKEN}"
+    print(f"열기: {url}\n끄기: Ctrl+C (돌고 있는 작업은 계속됨)", flush=True)
+    if not a.no_open:
+        show(url, a.app)
+    if a.app:
+        threading.Thread(target=idle_exit, args=(srv,), daemon=True).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    try:
+        if json.loads(LIVE.read_text()).get("token") == TOKEN:
+            LIVE.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+if __name__ == "__main__":
+    main()

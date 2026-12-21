@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Finder에서 열면 PATH가 비어 있어 codex, claude 등을 못 찾는다. 터미널과 같은 로그인 셸 설정으로 실행한다.
+RES="${0:A:h:h}/Resources"
+LOG="$HOME/Library/Logs/swarm.log"
+mkdir -p "${LOG:h}"
+if ! /bin/zsh -lic 'python3 -c "import sys; sys.exit(sys.version_info < (3, 9))" && git --version' >"$LOG" 2>&1 </dev/null; then
+  /usr/bin/osascript -e 'display alert "스웜을 열 수 없음" message "Python 3.9 이상과 git이 필요해. 터미널에서 xcode-select --install 을 실행한 뒤 다시 열어줘."'
+  exit 1
+fi
+cd "$HOME"
+SWARM_RES="$RES" nohup /bin/zsh -lic 'exec python3 "$SWARM_RES/swarm_ui.py" --app' >>"$LOG" 2>&1 </dev/null &!
