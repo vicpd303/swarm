@@ -130,7 +130,7 @@ def ensure_admin():
         c = load()
         conf = c["projects"].setdefault(pick, {})
         conf["admin"] = True
-        if not conf.get("test") or conf.get("test") == "true":
+        if (Path(pick) / "selfcheck.py").exists() or not conf.get("test") or conf.get("test") == "true":
             conf["test"] = "python3 selfcheck.py" if (Path(pick) / "selfcheck.py").exists() else "python3 -m py_compile swarm.py swarm_ui.py accounts.py quota.py"
             conf["setup"] = ""
         save(c)
@@ -505,6 +505,8 @@ def api_projects(q):
     for p, conf in load()["projects"].items():
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
+        if conf.get("admin"):      # 관리자 채팅은 하나의 대화: 가장 최근 작업이 맨 앞
+            rs.sort(key=lambda r: r["id"], reverse=True)
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
         res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
@@ -1179,7 +1181,7 @@ def api_chat(q):
         raise Bad("내용을 입력할 것")
     new = not q.get("run")
     if new and str(repo) == admin_path():      # 관리자 채팅은 하나로 이어진다
-        last = list_runs(repo)
+        last = sorted(list_runs(repo), key=lambda r: r["id"], reverse=True)
         if last:
             q, new = {**q, "run": last[0]["id"]}, False
     if new:
