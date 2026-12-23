@@ -7,7 +7,7 @@
 - Grok: 남은 양을 알려주는 명령이 없다. 스웜이 쓴 횟수와 한도 오류만 기록한다
 자격 증명은 읽지 않는다.
 """
-import contextlib, fcntl, json, os, re, shutil, subprocess, time
+import contextlib, fcntl, json, os, re, select, shutil, subprocess, threading, time
 from pathlib import Path
 
 STORE = Path.home() / ".swarm-quota.json"
@@ -165,6 +165,88 @@ def parse_agy(data):
     return rows
 
 
+def _codex_windows(res):
+    """app-server의 account/rateLimits/read 응답에서 창들을 찾는다(키 이름이 camelCase/snake_case 둘 다 올 수 있음)."""
+    win, now, stack = {}, time.time(), [res]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            up = x.get("usedPercent", x.get("used_percent"))
+            if isinstance(up, (int, float)):
+                mins = x.get("windowDurationMins", x.get("window_minutes", x.get("windowMinutes")))
+                span = int(mins) * 60 if isinstance(mins, (int, float)) and mins else None
+                reset = _ts(x.get("resetsAt", x.get("resets_at")))
+                if span:
+                    name = "5시간" if span <= 6 * 3600 else "주간" if span >= 6 * 86400 else f"{round(span / 3600)}시간"
+                    if name not in win or _frac(up) > win[name][0]:
+                        win[name] = (_frac(up), reset, span)
+            stack += [v for v in x.values() if isinstance(v, (dict, list))]
+        elif isinstance(x, list):
+            stack += x
+    return win
+
+
+def probe_codex(force=False):
+    """codex app-server에 남은 한도만 물어본다(모델 호출 없음, 인증 파일은 codex가 직접 읽음). 1분에 한 번만."""
+    v = _read().get("codex", {})
+    if not shutil.which("codex") or (not force and time.time() - v.get("probed", 0) < 60):
+        return
+    with _locked() as d:
+        _v(d, "codex")["probed"] = time.time()
+    try:
+        p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             env={k: x for k, x in os.environ.items() if not re.search(r"OPENAI.*KEY", k)})
+    except OSError:
+        return
+    try:
+        def send(m):
+            p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+        send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"clientInfo": {"name": "swarm", "title": "Swarm", "version": "2"}}})
+        end, asked, res = time.time() + 20, False, None
+        while time.time() < end and res is None:
+            r, _, _ = select.select([p.stdout], [], [], 0.5)
+            if not r:
+                continue
+            line = p.stdout.readline()
+            if not line:
+                break
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("id") == 0 and not asked:
+                send({"jsonrpc": "2.0", "method": "initialized"})
+                send({"jsonrpc": "2.0", "id": 1, "method": "account/rateLimits/read"})
+                asked = True
+            elif m.get("id") == 1:
+                res = m.get("result")
+        if res:
+            save("codex", _codex_windows(res), "cli")
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+PROBING = set()
+
+
+def probe_all(force=False):
+    """agy, codex 한도를 뒤에서 새로 읽는다. 화면 요청을 막지 않게 스레드로."""
+    def go(name, fn):
+        try:
+            fn(force)
+        finally:
+            PROBING.discard(name)
+    for name, fn in (("agy", probe_agy), ("codex", probe_codex)):
+        if name not in PROBING:
+            PROBING.add(name)
+            threading.Thread(target=go, args=(name, fn), daemon=True).start()
+
+
 def probe_agy(force=False):
     """토큰을 쓰지 않는 공식 명령. 너무 자주 부르지 않게 1분에 한 번만."""
     v = _read().get("agy", {})
@@ -198,6 +280,10 @@ def after_call(vendor, rc, out, err):
     with _locked() as d:
         v = _v(d, vendor)
         v["calls"] = [c for c in v["calls"] if now - c < WEEK][-2000:] + [round(now)]
+        if vendor == "grok":      # Grok은 남은 양 대신 호출마다 비용(달러 환산)을 준다
+            m = re.findall(r'"total_cost_usd"\s*:\s*([0-9.]+)', out)
+            if m:
+                v["cost"] = [c for c in v.get("cost", []) if now - c[0] < WEEK][-2000:] + [[round(now), float(m[-1])]]
         if rc and LIMIT_WORDS.search((err + out)[-4000:]):
             m = re.search(r"(?:reset|try again|retry)[^0-9]{0,40}(\d+)\s*(h|hour|시간|m|min|분)", err + out, re.I)
             at = re.search(r"(?:try again|reset\w*)\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([AP]M)?", err + out, re.I)
@@ -274,8 +360,8 @@ def order(engines, vendor_of, data=None):
     return sorted(res, key=lambda x: x[1])
 
 
-def snapshot():
-    probe_agy()
+def snapshot(force=False):
+    probe_all(force)
     d, now = _read(), time.time()
     out = {}
     for name in VENDORS:
@@ -290,5 +376,8 @@ def snapshot():
         out[name] = {"windows": wins, "left": remaining(v), "pressure": pressure(v), "active": active,
                      "blocked": v["blocked"] if v.get("blocked", 0) > now else None,
                      "hist": v.get("hist", [])[-400:], "calls_day": sum(1 for c in calls if now - c < 86400),
-                     "calls_week": len(calls), "calls": calls[-300:]}
+                     "calls_week": len(calls), "calls": calls[-300:],
+                     "cost_week": round(sum(c for t, c in v.get("cost", []) if now - t < WEEK), 4),
+                     "cost_day": round(sum(c for t, c in v.get("cost", []) if now - t < 86400), 4),
+                     "probing": name in PROBING}
     return out

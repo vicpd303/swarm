@@ -94,8 +94,10 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .wave{position:absolute;left:0;top:-9px;width:200%;height:10px;stroke:none;fill:color-mix(in srgb,var(--c) 92%,#fff 8%);animation:wave var(--speed) linear infinite}
 .boiling .wave{top:-11px;height:12px}
 @keyframes wave{to{transform:translateX(-50%)}}
+.bubs{position:absolute;inset:0;overflow:hidden}
 .bub{position:absolute;left:var(--x);bottom:-10px;width:var(--s);height:var(--s);border-radius:50%;border:1.5px solid #ffffffb0;background:#ffffff22;animation:rise var(--speed) var(--d) infinite ease-in;opacity:0}
-@keyframes rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.9}60%{transform:translate(4px,-60px)}100%{transform:translate(-3px,-130px) scale(1.15);opacity:0}}
+@keyframes rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.9}60%{transform:translate(4px,calc(var(--lv)*-70px))}100%{transform:translate(-3px,calc(var(--lv)*-132px - 4px)) scale(1.15);opacity:0}}
+.urf{display:flex;gap:10px;align-items:center;margin:-4px 0 4px}.rf{display:inline-flex;gap:6px;align-items:center}.rf svg{width:16px;height:16px;transition:transform .2s}.rf.on svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .boiling .liquid{animation:jitter .35s infinite alternate}@keyframes jitter{to{transform:translateY(-1.5px)}}
 .unknown{background:repeating-linear-gradient(135deg,#0b0b0d 0 8px,#121215 8px 16px)}
 .lvl{position:absolute;inset:0;display:grid;place-content:center;text-align:center;text-shadow:0 1px 6px #000}.lvl b{font-size:28px;line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}.lvl small{color:#e8e8ee}
@@ -113,7 +115,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:10px;background:#0f0f11;border-radius:12px;padding:8px 10px}.eri{display:flex;gap:10px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
 @media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
+@media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
 #where{display:flex;gap:8px;align-items:center;margin-bottom:12px}#where .f{margin:0;flex:1}#where .round{background:var(--hi)}#dirs{height:min(360px,45vh);overflow:auto;border-top:1px solid var(--line)}#dirs .li{min-height:48px;padding:4px 8px;border-top:0;border-radius:10px}#dirs .li>svg:first-child{width:20px;height:20px}
 #toast{position:fixed;inset:24px auto auto 50%;margin:0;border:0;transform:translateX(-50%);max-width:min(440px,calc(100vw - 32px));background:#3a2322;color:#ffd9d4;padding:12px 16px;border-radius:14px;z-index:5}
 @media(max-width:760px){body{grid-template-columns:minmax(0,1fr)}#side{border:0}body.chat #side,body:not(.chat) #main{display:none}#back{display:grid}#in{padding:16px 16px 8px}#dock{padding:8px 12px 12px}#menu{left:12px}.run{grid-template-columns:1fr}.me{max-width:90%}}
@@ -166,7 +168,7 @@ body.solo{grid-template-columns:minmax(0,1fr)}body.solo #side{display:none}body.
 const DEMO=false;
 const $=s=>document.querySelector(s);
 const h=(tag,a={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(a)){if(v==null)continue;if(k.startsWith('on'))e[k]=v;else if(k in e&&k!=='list')e[k]=v;else e.setAttribute(k,v)}e.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''));return e};
-const IC={right:'M9 6l6 6-6 6',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',plug:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',left:'M15 6l-6 6 6 6',plus:'M12 5v14M5 12h14',find:'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',up:'M12 19V5M6 11l6-6 6 6',down:'M12 5v14M6 13l6 6 6-6',stop:'M7 7h10v10H7z',folder:'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',alert:'M12 21a9 9 0 100-18 9 9 0 000 18zM12 8v5M12 16v.1',check:'M5 13l4 4L19 7',dots:'M5 12h.1M12 12h.1M19 12h.1',flask:'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3',link:'M9 15l6-6M8 11l-2 2a3.500 3.500 0 005 5l2-2M16 13l2-2a3.500 3.500 0 00-5-5l-2 2',pin:'M9 4h6l-1 5 3 3v2H7v-2l3-3zM12 14v7'};
+const IC={right:'M9 6l6 6-6 6',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',plug:'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',left:'M15 6l-6 6 6 6',plus:'M12 5v14M5 12h14',find:'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',up:'M12 19V5M6 11l6-6 6 6',down:'M12 5v14M6 13l6 6 6-6',stop:'M7 7h10v10H7z',folder:'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',alert:'M12 21a9 9 0 100-18 9 9 0 000 18zM12 8v5M12 16v.1',check:'M5 13l4 4L19 7',dots:'M5 12h.1M12 12h.1M19 12h.1',flask:'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3',refresh:'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',link:'M9 15l6-6M8 11l-2 2a3.500 3.500 0 005 5l2-2M16 13l2-2a3.500 3.500 0 00-5-5l-2 2',pin:'M9 4h6l-1 5 3 3v2H7v-2l3-3zM12 14v7'};
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),p=document.createElementNS('http://www.w3.org/2000/svg','path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',IC[n]);if(n==='dots')p.setAttribute('stroke-width','3');s.append(p);return s};
 const CN={claude:'Claude Code',codex:'Codex',agy:'agy',grok:'Grok'},GL={claude:'Cl',codex:'Cx',agy:'Ag',grok:'Gr'};
 const EN={opus:'Opus 5.5',astra:'Astra',sol:'Sol',neon:'Neon',carbon:'Carbon',helium:'Helium',orchestrator:'Orchestrator',grok:'Grok 4.7'},EV={opus:'claude',astra:'codex',sol:'codex',neon:'agy',carbon:'agy',helium:'agy',orchestrator:'agy',grok:'grok'};
@@ -306,22 +308,28 @@ let U=null,uTimer=0,editRole='';
 const ago=t=>{const s=Math.max(0,Date.now()/1000+skew-t);return s<60?'방금':s<3600?Math.floor(s/60)+'분 전':s<86400?Math.floor(s/3600)+'시간 전':Math.floor(s/86400)+'일 전'};
 const until=t=>{const s=t-(Date.now()/1000+skew);if(s<=0)return'곧';const d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}일 ${hh}시간`:hh?`${hh}시간 ${m}분`:`${Math.max(1,m)}분`};
 const pct=x=>Math.round(x*100)+'%';
-async function usageSheet(){sheet('구독과 사용량','남은 양은 각 서비스가 알려준 값이야. Claude와 Codex는 스웜이 부를 때마다, agy는 1분마다 새로 받아와.',[h('div',{id:'tanks'}),h('div',{id:'chart'}),h('div',{id:'roles'}),h('div',{style:'display:flex;gap:12px;align-items:center;margin-top:12px'},h('button',{className:'pill',onclick:()=>check()},'로그인 다시 확인'),h('small',{id:'ustat',role:'status'}))]);
- $('#dlg').classList.add('wide');$('#dlg').addEventListener('close',()=>{$('#dlg').classList.remove('wide');clearInterval(uTimer)},{once:true});check();await pullUsage();clearInterval(uTimer);uTimer=setInterval(()=>{if($('#tanks')&&!document.hidden)pullUsage()},3000)}
-async function pullUsage(){try{U=await api('usage');skew=U.now-Date.now()/1000;paintUsage()}catch(e){$('#ustat')&&($('#ustat').textContent=e.message)}}
+async function usageSheet(){sheet('구독과 사용량','남은 양은 각 서비스가 알려준 값이야. Claude는 Swarm이 부를 때마다, Codex와 agy는 1분마다 새로 받아와. Grok은 남은 %를 알려주지 않아서 쓴 횟수와 비용만 보여.',[h('div',{id:'tanks'}),h('div',{id:'chart'}),h('div',{id:'roles'}),h('div',{style:'display:flex;gap:12px;align-items:center;margin-top:12px'},h('button',{className:'pill',onclick:()=>check()},'로그인 다시 확인'))]);
+ $('#dlg').querySelector('p')?.after(h('div',{className:'urf'},h('button',{className:'pill rf',id:'urf',onclick:()=>pullUsage(true),'aria-label':'지금 새로고침'},ic('refresh'),h('span',{},'새로고침')),h('small',{id:'ustat',role:'status'})));
+ $('#dlg').classList.add('wide');$('#dlg').addEventListener('close',()=>{$('#dlg').classList.remove('wide');clearInterval(uTimer)},{once:true});check();await pullUsage(true);clearInterval(uTimer);uTimer=setInterval(()=>{if($('#tanks')&&!document.hidden)pullUsage()},3000)}
+let uAt=0,uBusy=false;
+async function pullUsage(force){if(uBusy)return;uBusy=true;$('#urf')?.classList.add('on');
+ try{U=await api('usage',force?{force:1}:undefined);skew=U.now-Date.now()/1000;uAt=Date.now();paintUsage()}catch(e){$('#ustat')&&($('#ustat').textContent=e.message)}
+ finally{uBusy=false;const probing=U&&Object.values(U.usage).some(u=>u.probing);$('#urf')?.classList.toggle('on',!!probing);if(probing)setTimeout(()=>pullUsage(),1500)}}
+setInterval(()=>{const e=$('#ustat');if(e&&uAt){const s=Math.round((Date.now()-uAt)/1000);e.textContent=s<2?'방금 새로고침':`${s}초 전 새로고침`}},1000);
 let tankSig='',chartSig='',roleSig='';
 function paintUsage(){if(!U||!$('#tanks'))return;const tk=JSON.stringify([U.usage,crew]);if(tk!==tankSig){tankSig=tk;paintTanks()}
  const cs=JSON.stringify(CL.map(c=>U.usage[c].hist.slice(-200)))+Math.floor(Date.now()/60000);if(cs!==chartSig){chartSig=cs;paintChart()}
- const rs=JSON.stringify([U.roles,U.auto,U.full,editRole]);if(rs!==roleSig){roleSig=rs;paintRoles()}$('#ustat').textContent=new Date().toLocaleTimeString('ko-KR')+' 기준'}
+ const rs=JSON.stringify([U.roles,U.auto,U.full,editRole]);if(rs!==roleSig){roleSig=rs;paintRoles()}}
 function tank(c,u){const left=u.left,lv=left==null?null:Math.max(0,Math.min(1,left)),boil=u.active,low=lv!=null&&lv<.2,cr=crew.find(x=>x.cli===c)||{};
  const g=h('div',{className:'glass'+(boil?' boiling':'')+(lv==null?' unknown':''),style:`--c:${VC[c]};--lv:${lv==null?0:lv};--speed:${boil?Math.max(.6,1.6-boil*.3):4.5}s`},
-  h('div',{className:'liquid'},h('svg',{viewBox:'0 0 200 20',preserveAspectRatio:'none',className:'wave','aria-hidden':'true'},[]),Array.from({length:boil?14:6},(_,i)=>h('i',{className:'bub',style:`--x:${(i*37)%92+4}%;--d:${(i*0.37)%2.4}s;--s:${4+(i*5)%7}px`}))),
-  h('div',{className:'lvl'},h('b',{},lv==null?'?':pct(lv)),h('small',{},lv==null?'아직 모름':boil?`${boil}개 작업 중`:'남음')));
- const w=g.querySelector('svg');w.innerHTML='<path d="M0 10 Q 25 2 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/>';
+  lv==null?'':h('div',{className:'liquid'},h('svg',{viewBox:'0 0 200 20',preserveAspectRatio:'none',className:'wave','aria-hidden':'true'},[]),h('div',{className:'bubs'},Array.from({length:boil?14:6},(_,i)=>h('i',{className:'bub',style:`--x:${(i*37)%92+4}%;--d:${(i*0.37)%2.4}s;--s:${4+(i*5)%7}px`})))),
+  h('div',{className:'lvl'},c==='grok'&&lv==null?[h('b',{},u.calls_week+'번'),h('small',{},u.cost_week?`이번 주 $${u.cost_week.toFixed(2)} 어치`:'이번 주 호출')]
+   :[h('b',{},lv==null?(u.probing?'…':'?'):pct(lv)),h('small',{},lv==null?(u.probing?'읽는 중':'아직 모름'):boil?`${boil}개 작업 중`:'남음')]));
+ const w=g.querySelector('svg');if(w)w.innerHTML='<path d="M0 10 Q 25 2 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/>';
  const rows=u.windows.map(x=>h('div',{className:'wr'},h('span',{},x.name),h('b',{className:x.left<.2?'bad':x.left<.5?'warn':''},pct(x.left)+' 남음'),h('small',{},x.expired?'초기화됨':x.reset?until(x.reset)+' 뒤 초기화':'')));
  const note=u.blocked?h('small',{className:'bad'},`한도에 걸려서 ${new Date(u.blocked*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}까지 다른 모델로 넘겨`)
-  :c==='grok'?h('small',{},`Grok은 남은 양을 알려주지 않아. 오늘 ${u.calls_day}번, 이번 주 ${u.calls_week}번 썼어`)
-  :u.pressure>=2?h('small',{className:'bad'},'거의 다 써서 초기화될 때까지 다른 모델에 먼저 맡겨'):!u.windows.length?h('small',{},c==='agy'?'agy usage에서 읽지 못했어. agy를 최신으로 업데이트해줘':'스웜이 한 번 부르면 나와'):h('small',{},ago(Math.max(...u.windows.map(x=>x.at)))+' 기준'+(u.pressure>=.35&&u.pressure<2?', 아껴 쓰는 중':''));
+  :c==='grok'?h('small',{},`Grok CLI는 남은 %를 알려주지 않아. 오늘 ${u.calls_day}번${u.cost_day?` ($${u.cost_day.toFixed(2)})`:''}, 남은 %는 grok.com/dashboard에서 봐`)
+  :u.pressure>=2?h('small',{className:'bad'},'거의 다 써서 초기화될 때까지 다른 모델에 먼저 맡겨'):!u.windows.length?h('small',{},u.probing?'한도를 읽는 중':c==='agy'?'agy usage에서 읽지 못했어. agy를 최신으로 업데이트해줘':c==='codex'?'codex app-server에서 읽지 못했어. 로그인과 Codex 버전을 확인해줘':'Swarm이 Claude를 한 번 부르면 나와'):h('small',{},ago(Math.max(...u.windows.map(x=>x.at)))+' 기준'+(u.pressure>=.35&&u.pressure<2?', 아껴 쓰는 중':''));
  return h('div',{className:'tank'+(low?' low':'')},g,h('div',{className:'tn'},av(c,1),h('b',{},CN[c])),h('small',{className:'plan2'},PLANS[c]+(cr.state&&cr.state!=='ok'&&cr.state!=='unknown'?`, ${cr.text}`:'')),rows,note)}
 function paintTanks(){$('#tanks').replaceChildren(...CL.map(c=>tank(c,U.usage[c])))}
 function paintChart(){const W=640,H=200,P=[36,12,16,26],now=Date.now()/1000+skew,t0=now-86400,t1=now+86400,X=t=>P[0]+(t-t0)/(t1-t0)*(W-P[0]-P[1]),Y=v=>P[2]+(1-v)*(H-P[2]-P[3]);

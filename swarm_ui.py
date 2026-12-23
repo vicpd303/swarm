@@ -503,7 +503,7 @@ ROLE_NAME = {"scout": "정찰", "plan": "계획과 채팅", "build": "구현", "
 
 
 def api_usage(q):
-    snap, data = quota.snapshot(), quota._read()
+    snap, data = quota.snapshot(bool(q.get("force"))), quota._read()
     roles = []
     for r in ROLE_NAME:
         base = swarm.base_order(r)
