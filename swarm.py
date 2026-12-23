@@ -723,7 +723,9 @@ def do_task(t, base, root, args):
                 raise SwarmError("최종 변경이 비어 있음")
             stray = [f for f in changed if not any(inside(f, p) for p in t["paths"])]
             if stray:
-                raise SwarmError(f"허용 범위 밖 수정: {stray}")
+                if not full():
+                    raise SwarmError(f"허용 범위 밖 수정: {stray}")
+                emit("note", text=f"{t['id']}: 계획에 없던 파일도 고쳤어({', '.join(stray[:8])}). 테스트와 리뷰로 확인하고 진행해")
 
             problems = []
             emit("task", id=t["id"], stage="test", n=n)

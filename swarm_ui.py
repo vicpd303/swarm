@@ -22,7 +22,13 @@ LIVE = Path.home() / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소.
 BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py"))).hexdigest()[:12]
 SEEN = [time.time()]
 CHATTING = set()
-TOKEN, LOCK, CHILDREN = secrets.token_urlsafe(24), threading.RLock(), {}
+TOKEN, LOCK, CHILDREN = os.environ.pop("SWARM_TOKEN", "") or secrets.token_urlsafe(24), threading.RLock(), {}
+RESTARTED = os.environ.pop("SWARM_RESTART", "") == "1"
+SELF = ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py", "selfcheck.py")      # 앱에 들어가는 파일
+SUPPORT = Path.home() / "Library" / "Application Support" / "Swarm"
+ADMIN_LOG = Path.home() / "Library" / "Logs" / "swarm-admin.log"
+ADMIN_NOTE = ("\n\n(참고: 이 저장소는 Swarm 자신의 소스야. 병합되면 실행 중인 앱에 바로 설치되고 앱이 다시 시작돼. "
+              "Python 3.9 표준 라이브러리만 쓰고, 화면은 swarm_ui.html 한 파일이야. 검사는 python3 selfcheck.py.)")
 VENDOR = {n: c for n, (c, _) in swarm.ENGINES.items()}
 
 
@@ -69,6 +75,188 @@ def project(q):
     if p not in load()["projects"]:
         raise Bad("등록되지 않은 프로젝트")
     return Path(p)
+
+
+# ---------- 관리자 채팅: Swarm이 자기 자신을 고친다 ----------
+def admin_path():
+    for p, c in load()["projects"].items():
+        if c.get("admin"):
+            return p
+    return None
+
+
+def is_admin(root):
+    a = admin_path()
+    return bool(a) and Path(root).parent == runs_dir(Path(a))
+
+
+def admin_log(text):
+    try:
+        ADMIN_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(ADMIN_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text.replace("\n", "\n    ") + "\n")
+    except OSError:
+        pass
+
+
+def ensure_admin():
+    """관리자 채팅이 쓸 Swarm 소스 저장소. 이미 등록된 Swarm 소스가 있으면 그걸, 없으면 앱 파일로 새로 만든다."""
+    a = admin_path()
+    if a:
+        if (Path(a) / "selfcheck.py").exists() and "selfcheck" not in (load()["projects"][a].get("test") or ""):
+            with LOCK:
+                c = load()
+                c["projects"][a].update(test="python3 selfcheck.py", setup="")
+                save(c)
+        return a
+    c = load()
+    pick = next((p for p in c["projects"] if all((Path(p) / f).exists() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html"))), None)
+    if not pick:
+        src = SUPPORT / "src"
+        try:
+            if not (src / ".git").exists():
+                src.mkdir(parents=True, exist_ok=True)
+                for f in SELF:
+                    if (HERE / f).exists():
+                        shutil.copy2(HERE / f, src / f)
+                (src / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
+                swarm.git(src, "init", "-q")
+                swarm.git(src, "add", "-A")
+                swarm.git(src, "-c", "user.name=Swarm", "-c", "user.email=swarm@localhost", "commit", "-qm", "Swarm 소스 시작")
+            pick = str(src.resolve())
+        except (OSError, swarm.SwarmError):
+            return None
+    with LOCK:
+        c = load()
+        conf = c["projects"].setdefault(pick, {})
+        conf["admin"] = True
+        if not conf.get("test") or conf.get("test") == "true":
+            conf["test"] = "python3 selfcheck.py" if (Path(pick) / "selfcheck.py").exists() else "python3 -m py_compile swarm.py swarm_ui.py accounts.py quota.py"
+            conf["setup"] = ""
+        save(c)
+    d = runs_dir(Path(pick))
+    if d.is_dir():      # 기능이 생기기 전의 작업은 다시 설치하지 않는다
+        for r in d.iterdir():
+            if r.is_dir() and not meta(r).get("install"):
+                put_meta(r, install="skip")
+    admin_log(f"관리자 채팅 저장소: {pick}")
+    return pick
+
+
+def chain(root):
+    """같은 대화로 이어진 앞선 작업들(오래된 것부터). 관리자 채팅은 저장소의 모든 작업이 한 대화."""
+    if is_admin(root):
+        d = root.parent
+        return sorted((r for r in d.iterdir() if r.is_dir() and r.name < root.name and ((r / "meta.json").exists() or (r / "events.jsonl").exists())),
+                      key=lambda r: r.name)
+    out, seen, r = [], {root.name}, root
+    while True:
+        p = meta(r).get("prev")
+        if not p or p in seen or not (root.parent / p).is_dir():
+            break
+        seen.add(p)
+        r = root.parent / p
+        out.append(r)
+    return out[::-1]
+
+
+def round_of(r):
+    ev = events(r)
+    tasks, done = {}, None
+    for e in ev:
+        if e["k"] == "task":
+            tasks[e["id"]] = e["stage"]
+        if e["k"] == "phase" and e["name"] == "done":
+            done = e
+    return {"id": r.name, "goal": goal_of(r, ev), "status": status(r, ev), "chat": [c for c in chat_log(r) if c.get("who") in ("me", "bot")],
+            "t": (ev[0]["t"] if ev else 0), "tasks": tasks, "done": {"t": done["t"], "merged": done.get("merged", 0), "total": done.get("total", 0)} if done else None}
+
+
+SELFDEV = threading.Lock()
+
+
+def self_install(repo, root):
+    """관리자 작업이 병합되면: 검사 -> 지금 앱 파일 백업 -> 새 파일 설치 -> 소스 저장소 앞으로 -> 다시 시작."""
+    branch = f"swarm/{root.name}/integration"
+    put_meta(root, install="doing")
+    try:
+        files = {}
+        for f in SELF:
+            try:
+                files[f] = swarm.git(repo, "show", f"{branch}:{f}")
+            except swarm.SwarmError:
+                pass
+        if not all(f in files for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html")):
+            raise swarm.SwarmError("통합 브랜치에 필수 파일이 없음")
+        changed = [f for f in files if not (HERE / f).exists() or (HERE / f).read_text(encoding="utf-8") != files[f]]
+        if not changed:
+            put_meta(root, install="same")
+            say(root, "bot", "앱 파일은 바뀐 게 없어서 설치할 건 없었어.", by="claude")
+            return
+        with tempfile.TemporaryDirectory() as tmp:      # 설치 전에 새 파일만 모아 한 번 더 검사
+            for f, s in files.items():
+                (Path(tmp) / f).write_text(s, encoding="utf-8")
+            if (Path(tmp) / "selfcheck.py").exists():
+                r = subprocess.run([sys.executable, "selfcheck.py"], cwd=tmp, capture_output=True, text=True, timeout=120)
+                if r.returncode:
+                    raise swarm.SwarmError("설치 전 검사 실패:\n" + (r.stdout + r.stderr).strip()[-1500:])
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        bk = SUPPORT / "backups" / stamp
+        bk.mkdir(parents=True, exist_ok=True)
+        for f in SELF:
+            if (HERE / f).exists():
+                shutil.copy2(HERE / f, bk / f)
+        for f in changed:
+            t = HERE / (f + ".new")
+            t.write_text(files[f], encoding="utf-8")
+            os.replace(t, HERE / f)
+        moved = ""
+        try:      # 소스 저장소도 앞으로(작업 트리가 깨끗할 때만)
+            if not swarm.git(repo, "status", "--porcelain", "--untracked-files=no").strip():
+                swarm.git(repo, "merge", "--ff-only", "-q", branch)
+                moved = " 소스 저장소도 이 결과로 옮겼어."
+            else:
+                moved = " 소스 저장소에 커밋 안 된 변경이 있어서 저장소는 그대로 뒀어."
+        except swarm.SwarmError:
+            moved = " 소스 저장소는 다른 변경이 있어서 그대로 뒀어."
+        put_meta(root, install="done", backup=stamp)
+        admin_log(f"설치 {root.name}: {', '.join(changed)} (백업 {bk})")
+        say(root, "bot", f"검사를 통과해서 앱에 설치했어: {', '.join(changed)}.{moved} 앱을 다시 시작할게.", by="claude", install=stamp)
+        threading.Timer(1.5, restart).start()
+    except Exception as e:
+        put_meta(root, install="fail")
+        admin_log(f"설치 실패 {root.name}: {e}")
+        say(root, "bot", f"앱에 설치하지 못했어. 지금 앱은 그대로야.\n{e}"[:1800], bad=True)
+
+
+def restart():
+    """같은 주소와 토큰으로 화면 서버를 새 코드로 다시 띄운다(돌고 있는 작업은 별도 프로세스라 계속됨)."""
+    os.environ["SWARM_TOKEN"], os.environ["SWARM_RESTART"] = TOKEN, "1"
+    try:
+        for s in SERVER:
+            s.server_close()
+    except OSError:
+        pass
+    os.execv(sys.executable, [sys.executable, str(HERE / "swarm_ui.py"), *sys.argv[1:]])
+
+
+def api_rollback(q):
+    repo = project(q)
+    if str(repo) != admin_path():
+        raise Bad("관리자 채팅에서만 되돌릴 수 있음")
+    root = run_root(repo, q.get("run"))
+    stamp = meta(root).get("backup")
+    bk = SUPPORT / "backups" / str(stamp or "")
+    if not stamp or not bk.is_dir():
+        raise Bad("백업을 찾을 수 없음")
+    for f in SELF:
+        if (bk / f).exists():
+            shutil.copy2(bk / f, HERE / f)
+    put_meta(root, install="rolled")
+    admin_log(f"되돌림 {root.name}: 백업 {bk}")
+    say(root, "bot", "설치 전 버전으로 되돌렸어. 앱을 다시 시작할게. 소스 저장소는 그대로라 필요하면 다시 고쳐달라고 해줘.", by="claude")
+    threading.Timer(1.0, restart).start()
+    return {}
 
 
 def runs_dir(repo):
@@ -156,14 +344,24 @@ def list_runs(repo):
         return []
     res = []
     found = [x for x in d.iterdir() if (x / "events.jsonl").exists() or (x / "meta.json").exists()]
+    allm = {x.name: meta(x) for x in found}
+    later = {m.get("prev") for m in allm.values() if m.get("prev")}
+    found = [x for x in found if x.name not in later]      # 이어진 대화는 마지막 작업 하나로 보인다
+    def head(x):
+        seen = set()
+        while allm.get(x.name, {}).get("prev") and x.name not in seen and (d / allm[x.name]["prev"]).is_dir():
+            seen.add(x.name)
+            x = d / allm[x.name]["prev"]
+        return x
     found = sorted(found, key=lambda x: (x / "meta.json" if (x / "meta.json").exists() else x / "events.jsonl").stat().st_mtime,
                    reverse=True)
     metas = {r: meta(r) for r in found}
     found.sort(key=lambda r: not metas[r].get("pinned"))      # 고정 항목을 앞으로(안정 정렬이라 시각 순서 유지)
     for r in found[:30]:
         ev, m = events(r), metas[r]
-        res.append({"id": r.name, "goal": goal_of(r, ev), "status": status(r, ev),
-                    "title": m.get("title") or None, "pinned": bool(m.get("pinned"))})
+        h0 = head(r)
+        res.append({"id": r.name, "goal": goal_of(h0, events(h0)) if h0 != r else goal_of(r, ev), "status": status(r, ev),
+                    "title": m.get("title") or allm.get(h0.name, {}).get("title") or None, "pinned": bool(m.get("pinned") or allm.get(h0.name, {}).get("pinned"))})
     return res
 
 
@@ -308,9 +506,9 @@ def api_projects(q):
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
-        res.append({"path": p, "name": repo.name, "status": st, "runs": rs,
+        res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
-    return {"projects": res}
+    return {"projects": res, "build": BUILD}
 
 
 def api_run(q):
@@ -334,6 +532,7 @@ def api_run(q):
         if e["k"] == "test":
             e.pop("out", None)
     return {"id": root.name, "goal": goal_of(root, ev), "title": meta(root).get("title") or None, "status": status(root, ev), "events": ev, "plan": plan,
+            "earlier": [round_of(r) for r in chain(root)][-12:], "admin": is_admin(root), "install": meta(root).get("install"),
             "owners": [*swarm.BUILD, *(e for e in swarm.ENGINES if e not in swarm.BUILD)], "chat": chat_log(root), "thinking": str(root) in CHATTING, "console": tail(root / "console.log", 8000), "now": time.time()}
 
 
@@ -461,6 +660,8 @@ def chat_log(root):
 def say(root, who, text, **kw):
     with LOCK, open(root / "chat.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps({"t": time.time(), "who": who, "text": text, **kw}, ensure_ascii=False) + "\n")
+    if who in ("me", "bot") and is_admin(root):
+        admin_log(f"{root.name} {'나' if who == 'me' else 'Swarm'}: {text[:4000]}" + (f" [{kw['did']}]" if kw.get("did") else ""))
 
 
 def summary(root, ev, st):
@@ -952,21 +1153,24 @@ def change(repo, root, reply, want, task, by):
         return say(root, "bot", reply, by=by, did=f"{', '.join(to or left)}의 다음 호출부터 전달")
     if st == "chat":
         say(root, "bot", reply, by=by, did="계획을 세우고 바로 실행" if swarm.full() else "계획을 세우는 중")
-        put_meta(root, work=want, go=swarm.full())
-        return spawn(repo, root.name, ["plan", " " + want] + ([] if meta(root).get("scout", True) else ["--no-scout"]) + ([f"--base={base}"] if base else []))
+        put_meta(root, work=want, go=swarm.full(), **({"selfdev": True} if is_admin(root) else {}))
+        return spawn(repo, root.name, ["plan", " " + want + (ADMIN_NOTE if is_admin(root) else "")] + ([] if meta(root).get("scout", True) else ["--no-scout"]) + ([f"--base={base}"] if base else []))
     if st == "planned" or (not ran and (root / "plan.json").exists()):
         say(root, "bot", reply, by=by, did="계획 수정을 요청함")
         put_meta(root, go=swarm.full())
         return spawn(repo, root.name, ["plan", " " + (meta(root).get("work") or goal_of(root, ev)), f"--revise={want}"] + ([f"--base={base}"] if base else []))
     rid = new_id(repo)
     new = run_root(repo, rid)
+    adm = is_admin(root)
     mine = f"swarm/{root.name}/integration"
     has = any(e["k"] == "task" and e["stage"] == "merged" for e in ev)
-    base = mine if has else base
-    put_meta(new, goal=want, go=swarm.full(), **({"base": base} if base else {}))
-    say(new, "bot", reply, by=by, did="이전 결과 위에서 이어감" if has else "")
-    say(root, "bot", reply, by=by, did="이어서 할 작업을 만듦", run=rid)
-    spawn(repo, rid, ["plan", " " + want] + ([f"--base={base}"] if base else []))
+    if adm and meta(root).get("install") == "done":
+        base = None      # 관리자 채팅: 설치된 결과는 소스 저장소에 이미 들어가 있음
+    else:
+        base = mine if has else base
+    put_meta(new, goal=want, go=swarm.full(), prev=root.name, **({"base": base} if base else {}), **({"selfdev": True} if adm else {}))
+    say(root, "bot", reply, by=by, did=("이전 결과 위에서 이어서 실행" if has else "이어서 실행"), run=rid)
+    spawn(repo, rid, ["plan", " " + want + (ADMIN_NOTE if adm else "")] + ([f"--base={base}"] if base else []))
 
 
 def api_chat(q):
@@ -974,6 +1178,10 @@ def api_chat(q):
     if not text:
         raise Bad("내용을 입력할 것")
     new = not q.get("run")
+    if new and str(repo) == admin_path():      # 관리자 채팅은 하나로 이어진다
+        last = list_runs(repo)
+        if last:
+            q, new = {**q, "run": last[0]["id"]}, False
     if new:
         rid = new_id(repo)
         put_meta(run_root(repo, rid), goal=text[:200], scout=bool(q.get("scout", True)))
@@ -1027,10 +1235,22 @@ def api_pin(q):
 
 
 def api_delete(q):
+    """이어진 대화면 앞선 작업까지 함께 지운다(관리자 채팅은 그 작업 하나만)."""
     repo = project(q)
     root = run_root(repo, q.get("run"))
     if not root.is_dir():
         raise Bad("없는 작업")
+    group = [root] + ([] if is_admin(root) else chain(root)[::-1])
+    if any(alive(r) or str(r) in CHATTING for r in group):
+        raise Bad("실행 중인 작업은 지울 수 없음")
+    for r in group:
+        delete_one(repo, r)
+    return {"deleted": root.name}
+
+
+def delete_one(repo, root):
+    if not root.is_dir():
+        return
     if alive(root) or str(root) in CHATTING:
         raise Bad("실행 중인 작업은 지울 수 없음")
     real = root.resolve()
@@ -1058,7 +1278,6 @@ def api_delete(q):
         except Exception:
             pass
     shutil.rmtree(real)
-    return {"deleted": root.name}
 
 
 def api_quit(q):
@@ -1070,7 +1289,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 
@@ -1167,6 +1386,22 @@ def autogo():
             for root in d.iterdir():
                 try:
                     m = meta(root)
+                    if conf.get("admin") and m.get("selfdev") and not m.get("install") and not alive(root):
+                        ev = events(root)
+                        fin = next((e for e in reversed(ev) if e["k"] == "phase"), {})
+                        if fin.get("name") == "done":
+                            admin_log(f"{root.name} 실행 끝: {fin.get('merged', 0)}/{fin.get('total', 0)} 병합")
+                            if fin.get("merged") and SELFDEV.acquire(blocking=False):
+                                try:
+                                    self_install(Path(p), root)
+                                finally:
+                                    SELFDEV.release()
+                            else:
+                                put_meta(root, install="none")
+                            continue
+                        if fin.get("name") in ("error", "stopped"):
+                            put_meta(root, install="none")
+                            admin_log(f"{root.name} {fin.get('name')}: {fin.get('msg', '')}"[:600])
                     if not m.get("go") or alive(root) or status(root, events(root)) != "planned":
                         continue
                     put_meta(root, go=False)
@@ -1197,7 +1432,8 @@ def main():
         except Bad as e:
             if a.paths:
                 print(f"건너뜀 {p}: {e}")
-    old = running()
+    ensure_admin()
+    old = None if RESTARTED else running()
     if old and old.get("build") == BUILD:
         url = f"http://127.0.0.1:{old['port']}/#t={old['token']}"
         print(f"이미 켜져 있음: {url}", flush=True)
@@ -1223,7 +1459,7 @@ def main():
         json.dump({"port": port, "token": TOKEN, "build": BUILD}, f)
     url = f"http://127.0.0.1:{port}/#t={TOKEN}"
     print(f"열기: {url}\n끄기: Ctrl+C (돌고 있는 작업은 계속됨)", flush=True)
-    if not a.no_open:
+    if not a.no_open and not RESTARTED:
         show(url, a.app)
     threading.Thread(target=autogo, daemon=True).start()
     if a.app:
