@@ -57,6 +57,7 @@ python3 swarm_ui.py ~/code/my-app
 | `swarm_ui.py` | 로컬 서버 |
 | `swarm_ui.html` | 화면 |
 | `accounts.py` | 서비스 로그인(OAuth)과 MCP 호출 |
+| `quota.py` | 구독별 남은 사용량 기록과 모델 순서 조정 |
 | `mac/` | 앱 정보, 실행 스크립트, 아이콘 |
 
 프로젝트 목록은 `~/.swarm-ui.json`, 실행 기록은 각 저장소 옆 `<저장소>-swarm/`에 남는다.

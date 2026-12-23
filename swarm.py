@@ -16,7 +16,7 @@ import argparse, json, os, re, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import accounts
+import accounts, quota
 
 CLIS = ("claude", "codex", "agy", "grok")
 # 이름 -> (CLI, 모델). None이면 CLI 기본 모델. agy 모델명은 `agy models` 기준.
@@ -36,6 +36,48 @@ PLAN = ["opus", "astra", "neon"]
 BUILD = ["astra", "opus", "carbon"]               # plan.json의 owner가 먼저, 실패하면 나머지 순서대로
 REVIEW = [["opus"], ["neon", "astra"], ["sol"]]   # 한 티어에 여럿이면 모두 통과해야 함
 FIX = ["orchestrator", "opus"]                    # 1차 수정은 작성자, 그다음 이 순서
+ROLES = {"scout": SCOUT, "plan": PLAN, "build": BUILD, "review": REVIEW, "fix": FIX}
+SETTINGS = Path.home() / ".swarm-ui.json"
+
+
+def setting():
+    """화면에서 바꾼 순서와 자동 조정 여부. {"order": {역할: [...]}, "auto": bool}"""
+    try:
+        c = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        return c.get("order") or {}, c.get("auto", True)
+    except (OSError, ValueError, AttributeError):
+        return {}, True
+
+
+def base_order(role):
+    mine = setting()[0].get(role)
+    if role == "review":
+        ok = isinstance(mine, list) and all(isinstance(t, list) and t and all(e in ENGINES for e in t) for t in mine)
+    else:
+        ok = isinstance(mine, list) and mine and all(e in ENGINES for e in mine)
+    return mine if ok else ROLES[role]
+
+
+def tiers(role, first=()):
+    """역할의 실제 순서. 자동 조정이 켜져 있으면 남은 사용량을 반영한다. first는 맨 앞에 두고 싶은 엔진(계획의 담당 등)."""
+    base, auto = base_order(role), setting()[1]
+    if role == "review":
+        if not auto:
+            return base
+        data = quota._read()
+        ranked = [[e for e, _, _ in quota.order(t, vendor, data)] for t in base]
+        score = [min(i * quota.STEP + quota.pressure(data.get(vendor(e), {})) for e in t) for i, t in enumerate(base)]
+        return [t for _, t in sorted(zip(score, ranked), key=lambda x: x[0])]
+    lst = list(dict.fromkeys([*first, *base]))
+    if not auto:
+        return lst
+    ranked = quota.order(lst, vendor)
+    if first and ranked[0][0] != first[0] and quota.pressure(quota._read().get(vendor(first[0]), {})) < 2:
+        ranked = quota.order(lst[1:], vendor)      # 계획이 정한 담당은 막히지 않은 한 그대로 먼저
+        return [first[0]] + [e for e, _, _ in ranked]
+    return [e for e, _, _ in ranked]
+
+
 # API 키가 환경변수에 있으면 구독 대신 API로 과금될 수 있어서 에이전트에게 넘기지 않는다.
 API_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
             "CLAUDE_CODE_USE_FOUNDRY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
@@ -157,6 +199,28 @@ def run_check(cmd, cwd):
         env.setdefault("CI", "true")
     rc, out, err = sh(cmd, cwd, env=env, shell=True)
     return rc == 0, (out + "\n" + err)[-6000:]
+
+
+def failures(out, n=40):
+    """테스트 출력에서 실패를 보여 주는 줄만 추려 앞에 두고, 끝부분을 붙인다. 경고로 시작하는 출력도 원인이 먼저 보이게."""
+    lines = out.strip().splitlines()
+    bad = [x for x in lines if re.search(r"✖|✗|\bFAIL(ED)?\b|^\s*(not ok|Error:|\w*Error:)|Could not find|Cannot find|ERR!|failed", x)]
+    head = "\n".join(dict.fromkeys(x.strip() for x in bad))[:2500]
+    return (head + "\n\n...\n" if head else "") + "\n".join(lines[-n:])
+
+
+def build_step(cwd, test):
+    """테스트 전에 빌드가 필요한 저장소인지 보고 붙일 빌드 명령. 없으면 빈 문자열."""
+    if re.search(r"\bbuild\b", test):
+        return ""
+    try:
+        pkg = json.loads((Path(cwd) / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(pkg, dict) or not (pkg.get("scripts") or {}).get("build"):
+        return ""
+    pm = next((p for f, p in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"), ("bun.lockb", "bun")) if (Path(cwd) / f).exists()), "npm")
+    return f"{pm} run build"
 
 
 # ---------- CLI 어댑터: 플래그가 바뀌면 여기만 고치면 됨 ----------
@@ -362,7 +426,9 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
             cmd += ["--json-schema", json.dumps(schema)]
         stdin = prompt
     elif agent == "codex":
-        cmd = ["codex", "exec", "--ephemeral",
+        last = log.with_suffix(".last.txt")
+        last.unlink(missing_ok=True)
+        cmd = ["codex", "exec", "--ephemeral", "--json", "-o", str(last),      # --json: 사용량 이벤트도 같이 나온다
                "--sandbox", "workspace-write" if write else "read-only"]
         if schema:
             sfile = log.with_suffix(".schema.json")
@@ -389,13 +455,36 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
     if model:
         at = 2 if agent == "codex" else 1
         cmd[at:at] = ["-m" if agent == "codex" else "--model", model]
-    rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+    with quota.busy(agent):
+        rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+        if agent == "codex" and rc and re.search(r"unexpected argument|unrecognized|unknown (option|flag)", err, re.I):
+            cmd = [c for c in cmd if c != "--json"]        # 오래된 Codex: 새 옵션 없이 다시
+            if "-o" in cmd:
+                i = cmd.index("-o"); del cmd[i:i + 2]
+            rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+    try:
+        quota.after_call(agent, rc, out, err)
+    except OSError:
+        pass
     log.write_text(f"exit={rc}\n--- stdout\n{out}\n--- stderr\n{err}", encoding="utf-8")
     if rc:
         raise SwarmError(f"{engine} 실패(exit {rc}), 로그: {log}")
 
     text, structured = out, None
-    if agent != "codex":
+    if agent == "codex":      # 최종 답은 -o 파일. 없으면 JSON 이벤트의 마지막 답, 그것도 없으면 출력 그대로
+        try:
+            text = last.read_text(encoding="utf-8")
+        except OSError:
+            msgs = []
+            for line in out.splitlines():
+                try:
+                    it = json.loads(line).get("item") or {}
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(it, dict) and it.get("type") in ("agent_message", "assistant_message") and it.get("text"):
+                    msgs.append(it["text"])
+            text = msgs[-1] if msgs else out
+    else:
         try:
             if agent == "claude":      # 스트림의 마지막 result 줄이 최종 결과
                 env = [d for d in map(json.loads, filter(str.strip, out.splitlines())) if d.get("type") == "result"][-1]
@@ -482,10 +571,10 @@ def vendor(e):
 def review_tiers(authors, first=()):
     """코드를 쓴 회사의 모델은 리뷰에서 뺀다. 모두 참여했다면 마지막 작성자만 뺀다. first는 사용자가 고른 리뷰어."""
     for ban in ({vendor(a) for a in authors}, {vendor(authors[-1])}):
-        tiers = [[e for e in tier if vendor(e) not in ban] for tier in [list(first), *REVIEW]]
-        tiers = [t for t in tiers if t]
-        if tiers:
-            return tiers
+        got = [[e for e in tier if vendor(e) not in ban] for tier in [list(first), *tiers("review")]]
+        got = [t for t in got if t]
+        if got:
+            return got
     raise SwarmError("작성자를 뺀 리뷰어가 없음")
 
 
@@ -570,13 +659,13 @@ def do_task(t, base, root, args):
         rules = ("\n\n규칙: 위 경로 밖은 수정하지 마. 테스트를 삭제하거나 약화하지 마. "
                  "git commit/push는 하지 마(오케스트레이터가 한다).")
         prompt = "이 저장소에서 다음 작업을 구현해.\n" + spec + rules
-        authors, tiers = [], [t["owner"]] + BUILD
+        authors, order = [], tiers("build", [t["owner"]])
         n, limit, extra = -1, args.fixes, False
         while n < limit:
             n += 1
             emit("task", id=t["id"], stage="write", n=n)
             ns = notes(t["id"])
-            who = write_code(tiers, prompt + with_notes(ns), wt, t, n, logs, same_ok=extra)
+            who = write_code(order, prompt + with_notes(ns), wt, t, n, logs, same_ok=extra)
             if who is None:      # 추가 지시를 확인했지만 고칠 것이 없었음
                 res["ok"] = True
                 emit("task", id=t["id"], stage="ready", n=n)
@@ -617,14 +706,14 @@ def do_task(t, base, root, args):
             extra = not problems and bool(fresh)
             if extra:                 # 통과했지만 그사이 지시가 추가됨: 수정 횟수와 별도로 한 번 더
                 limit += 1
-                tiers = [authors[-1]] + FIX
+                order = tiers("fix", [authors[-1]])
                 prompt = "아래에 사용자가 추가한 지시만 반영해. 이미 반영돼 있으면 아무것도 바꾸지 마.\n" + spec + rules
                 continue
             if not problems:
                 res["ok"] = True
                 emit("task", id=t["id"], stage="ready", n=n)
                 return res
-            tiers = ([authors[0]] if n == 0 else []) + FIX
+            order = tiers("fix", [authors[0]] if n == 0 else [])
             prompt = ("이전 구현에 문제가 있어. 근거를 직접 확인하고 맞는 것만 고쳐.\n"
                       + spec + rules + "\n\n" + "\n\n".join(problems))
         res["why"] = f"수정 {args.fixes}회 후에도 미해결:\n" + "\n\n".join(problems)
@@ -661,14 +750,14 @@ def cmd_plan(args, repo):
     if not args.no_scout:
         print("[정찰]", flush=True)
         try:
-            who, notes = ask_tiers(SCOUT, "코드베이스를 읽기만 해서 이 목표에 관련된 파일, 기존 패턴, 위험, "
+            who, notes = ask_tiers(tiers("scout"), "코드베이스를 읽기만 해서 이 목표에 관련된 파일, 기존 패턴, 위험, "
                         f"불확실한 점을 파일 경로와 함께 짧게 보고해.\n목표: {args.goal}", here, log=root / "logs/scout.log")
             print(f"  {who}")
         except SwarmError:
             print("  정찰 없이 계획으로 진행")
     print("[계획]", flush=True)
     emit("phase", name="plan")
-    who, plan = ask_tiers(PLAN, f"""목표를 독립적으로 병합 가능한 작업으로 나눠. 코드는 쓰지 마.
+    who, plan = ask_tiers(tiers("plan"), f"""목표를 독립적으로 병합 가능한 작업으로 나눠. 코드는 쓰지 마.
 목표: {args.goal}
 - 작업은 꼭 필요한 만큼만(1개도 좋음, 최대 {args.max_tasks}개).
 - id: 소문자/숫자/하이픈.
@@ -716,9 +805,19 @@ def cmd_run(args, repo):
             raise SwarmError("setup 실패:\n" + out)
         git(integ, "reset", "--hard", "-q"); git(integ, "clean", "-fdq")
     ok, out = run_check(args.test, integ)
+    build = build_step(integ, args.test) if not ok else ""
+    if build:      # 빌드한 결과를 띄워서 검사하는 테스트가 많다. 빌드를 붙여서 한 번 더 해 보고, 되면 그 명령으로 간다
+        print(f"테스트 실패. 빌드 후 다시 확인: {build} && {args.test}", flush=True)
+        ok2, out2 = run_check(f"{build} && {args.test}", integ)
+        if ok2:
+            ok, args.test = True, f"{build} && {args.test}"
+            emit("note", text=f"테스트가 빌드 결과를 써서, 테스트 명령을 '{args.test}'로 바꿔서 진행해.")
+        else:
+            out = out2
     git(integ, "reset", "--hard", "-q"); git(integ, "clean", "-fdq")
     if not ok:
-        raise SwarmError("시작 전부터 테스트가 깨져 있음. 먼저 고쳐야 함:\n" + out)
+        raise SwarmError(f"작업 전에 원래 코드로 테스트를 돌렸는데 실패했어. 테스트 명령({args.test})이 이 저장소에 맞는지, 원래 코드가 테스트를 통과하는지 확인해줘."
+                         + (f" 빌드를 붙여서({build})도 해 봤지만 실패했어." if build else "") + "\n\n" + failures(out))
 
     merged, results, left = set(), [], list(tasks)
     while left:

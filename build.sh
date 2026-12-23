@@ -8,7 +8,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp mac/Info.plist "$APP/Contents/"
 cp mac/swarm "$APP/Contents/MacOS/" && chmod +x "$APP/Contents/MacOS/swarm"
-cp swarm.py swarm_ui.py swarm_ui.html accounts.py mac/swarm.icns "$APP/Contents/Resources/"
+cp swarm.py swarm_ui.py swarm_ui.html accounts.py quota.py mac/swarm.icns "$APP/Contents/Resources/"
 echo "만듦: $APP"
 if [ "$1" = install ]; then
   rm -rf "/Applications/스웜.app"

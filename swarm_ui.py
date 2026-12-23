@@ -14,12 +14,12 @@ from urllib.parse import parse_qs, urlparse
 
 from urllib.request import Request, urlopen
 
-import accounts, swarm
+import accounts, quota, swarm
 
 HERE = Path(__file__).resolve().parent
 CONF = Path.home() / ".swarm-ui.json"
 LIVE = Path.home() / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소. 본인만 읽을 수 있게 저장
-BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py"))).hexdigest()[:12]
+BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py"))).hexdigest()[:12]
 SEEN = [time.time()]
 CHATTING = set()
 TOKEN, LOCK, CHILDREN = secrets.token_urlsafe(24), threading.RLock(), {}
@@ -120,6 +120,8 @@ def status(root, ev):
     if alive(root):
         return "running"
     n = last["name"]
+    if not (root / "plan.json").exists() and not any(e["name"] == "run" for e in ph) and n in ("", "error", "stopped"):
+        return "chat"      # 대화만 했거나 계획 세우기가 실패함: 계속 대화할 수 있다
     if n in ("error", "stopped") and (root / "plan.json").exists() and not any(e["name"] == "run" for e in ph):
         return "planned"      # 계획 수정이 실패하거나 멈춤: 고치기 전 계획이 그대로 유효
     if n == "planned":
@@ -189,6 +191,15 @@ def readable(text):
         except (ValueError, AssertionError):
             out.append(line)
             continue
+        it = d.get("item") if isinstance(d.get("item"), dict) else None
+        if it and d["type"] == "item.completed":      # Codex --json
+            if it.get("type") in ("agent_message", "reasoning") and it.get("text"):
+                out.append(it["text"])
+            elif it.get("type") == "command_execution":
+                out.append("[명령] " + str(it.get("command", ""))[:200])
+            elif it.get("type") == "file_change":
+                out.append("[파일] " + ", ".join(str(c.get("path", "")) for c in it.get("changes", []) if isinstance(c, dict))[:200])
+            continue
         if d["type"] == "assistant":
             for b in d.get("message", {}).get("content", []):
                 if b.get("type") == "text":
@@ -243,7 +254,12 @@ def detect_dir(repo, d, here):
             ("bun.lock", "bun", "bun install --frozen-lockfile"), ("bun.lockb", "bun", "bun install --frozen-lockfile"),
             ("package-lock.json", "npm", "npm ci"), ("npm-shrinkwrap.json", "npm", "npm ci")) if f in here), ("npm", "npm install" if deps else ""))
         if s.get("test") and "no test specified" not in s["test"]:
-            return ("bun run test" if pm == "bun" else f"{pm} test"), setup, "package.json의 test 스크립트"
+            test = "bun run test" if pm == "bun" else f"{pm} test"
+            serves = "next" in deps or any(re.search(r"\bnext (start|build)|\.next\b|vite preview|next/dist/bin", read(f) if f.endswith((".js", ".mjs", ".cjs", ".ts")) else "")
+                                           for f in sorted(here) if re.match(r"(tests?|__tests__|e2e)/", f))
+            if serves and s.get("build") and "build" not in s["test"]:
+                return f"{pm} run build && {test}", setup, "package.json의 test 스크립트. 빌드 결과로 검사해서 빌드부터 해"
+            return test, setup, "package.json의 test 스크립트"
         for k in ("typecheck", "type-check", "check-types", "build", "lint", "check"):
             if s.get(k):
                 return f"{pm} run {k}", setup, f"package.json에 test가 없어서 {k} 스크립트로 확인"
@@ -407,7 +423,7 @@ def api_start(q):
         if (root / "wt").exists():      # 이미 실행한 계획이면 새 실행으로
             rid = new_id(repo)
             root = run_root(repo, rid)
-            put_meta(root, goal=goal, **({"base": base} if base else {}))
+            put_meta(root, goal=goal, **({"base": base} if base else {}), **({"work": meta(run_root(repo, q["run"])).get("work")} if meta(run_root(repo, q["run"])).get("work") else {}))
         put_plan(root, {**q["plan"], "test": test, "setup": setup})
         spawn(repo, rid, ["run", str(root / "plan.json"), f"--test={test}"] + ([f"--setup={setup}"] if setup else []) + ([f"--base={base}"] if base else []))
     return {"run": rid}
@@ -469,6 +485,49 @@ def api_crew(q):
     except (swarm.SwarmError, OSError, subprocess.TimeoutExpired):
         state, text = "unknown", "응답이 없어서 확인하지 못함"
     return {"cli": c, "job": JOB[c], "login": swarm.LOGIN[c], "state": state, "text": text}
+
+
+# ---------- 사용량과 모델 순서 ----------
+ROLE_NAME = {"scout": "정찰", "plan": "계획과 채팅", "build": "구현", "review": "리뷰", "fix": "수정"}
+
+
+def api_usage(q):
+    snap, data = quota.snapshot(), quota._read()
+    roles = []
+    for r in ROLE_NAME:
+        base = swarm.base_order(r)
+        flat = base if r != "review" else [e for t in base for e in t]
+        eff = swarm.tiers(r)
+        eff_flat = eff if r != "review" else [e for t in eff for e in t]
+        why = {e: w for e, _, w in quota.order(flat, swarm.vendor, data) if w}
+        roles.append({"role": r, "name": ROLE_NAME[r], "base": base, "now": eff, "why": why, "moved": eff_flat != flat,
+                      "custom": r in swarm.setting()[0]})
+    return {"usage": snap, "roles": roles, "auto": swarm.setting()[1], "engines": {k: v[0] for k, v in swarm.ENGINES.items()}, "now": time.time()}
+
+
+def api_order(q):
+    with LOCK:
+        c = load()
+        o = c.setdefault("order", {})
+        if "auto" in q:
+            c["auto"] = bool(q["auto"])
+        r = q.get("role")
+        if r:
+            if r not in ROLE_NAME:
+                raise Bad("모르는 역할")
+            v = q.get("order")
+            if v is None:
+                o.pop(r, None)      # 기본값으로
+            elif r == "review":
+                if not (isinstance(v, list) and v and all(isinstance(t, list) and t and all(e in swarm.ENGINES for e in t) for t in v)):
+                    raise Bad("리뷰 순서 형식 오류")
+                o[r] = v
+            else:
+                if not (isinstance(v, list) and v and all(e in swarm.ENGINES for e in v)):
+                    raise Bad("순서 형식 오류")
+                o[r] = list(dict.fromkeys(v))
+        save(c)
+    return api_usage({})
 
 
 def api_plugins(q):
@@ -738,8 +797,8 @@ def edit_plan(repo, root, text, to):
     now = {"tasks": old["tasks"], "context": old.get("context") or "", "test": old.get("test") or g[0], "setup": old.get("setup", g[1]), "review": old.get("review") or [], "checks": old.get("checks") or []}
     said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-8:])
     prompt = f"""너는 여러 코딩 모델에게 일을 나눠 맡기는 앱의 담당자야. 아직 실행하지 않은 계획을 사용자의 말대로 고쳐. 파일은 읽기만 해.
-마지막 말이 질문이면 kind=answer, 바꾸라는 말이면 kind=edit. 어느 쪽이든 나머지 칸에는 (고친) 전체 값을 채워. 부탁하지 않은 것은 한 글자도 바꾸지 마.
-- reply: 친근한 반말 1~2문장. 바꾼 것이나 답만.
+마지막 말이 질문, 의견, 설명 요청이면 kind=answer로 대화하듯 답해. 계획을 바꾸라고 분명히 말했을 때만 kind=edit. 어느 쪽이든 나머지 칸에는 (고친) 전체 값을 채워. 부탁하지 않은 것은 한 글자도 바꾸지 마.
+- reply: 친근한 반말. edit면 바꾼 것만 1~2문장, answer면 필요한 만큼.
 - tasks: 작업 목록. owner는 {', '.join(f'{k}({v})' for k, v in NAME.items())} 중 하나. "코덱스"는 astra, "클로드"는 opus, "제미나이"나 "agy"는 carbon, "그록"은 grok. paths에 와일드카드 금지.
 - context: 모든 모델에게 같이 넘기는 참고 자료. 노션이나 깃헙 내용을 참고하라고 하면 직접 읽어서, 필요한 내용을 출처 제목이나 링크와 함께 사실 그대로 옮겨 적어. 읽지 못했으면 지어내지 말고 reply에서 못 읽었다고 해.
 - test: 작업마다 돌릴 확인 명령. setup: 그 전에 한 번 돌릴 준비 명령(없으면 빈 문자열). 명령을 바꾸라고 하면 저장소에 실제로 있는 스크립트인지 확인해.
@@ -754,7 +813,7 @@ def edit_plan(repo, root, text, to):
 {said}
 </chat>"""
     err = ""
-    for e in [WHO[to]] if to in WHO else swarm.PLAN:
+    for e in [WHO[to]] if to in WHO else swarm.tiers("plan"):
         try:
             (root / "logs").mkdir(exist_ok=True)
             new = swarm.call(e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
@@ -798,23 +857,24 @@ def changes(a, b):
 
 
 def answer(repo, root, text, to, edit=False):
-    engines = [WHO[to]] if to in WHO else swarm.PLAN
+    engines = [WHO[to]] if to in WHO else swarm.tiers("plan")
     by = "claude"
     try:
         ev = events(root)
         st = status(root, ev)
         if (edit or st == "planned") and st != "running" and (root / "plan.json").exists():
             return edit_plan(repo, root, text, to)
-        does = {"planned": "계획을 고침", "running": "아직 끝나지 않은 작업의 다음 모델 호출에 지시로 전달"}.get(st, "지금 결과 위에서 이어 할 새 작업의 계획을 만듦")
+        does = {"chat": "코드베이스를 살펴보고 작업 계획을 세움. 사용자가 계획을 보고 실행을 눌러야 코드가 바뀜", "planned": "계획을 고침", "running": "아직 끝나지 않은 작업의 다음 모델 호출에 지시로 전달"}.get(st, "지금 결과 위에서 이어 할 새 작업의 계획을 만듦")
         try:
             plan = (root / "plan.json").read_text(encoding="utf-8")
         except OSError:
             plan = "(아직 없음)"
-        said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-12:])
-        prompt = f"""너는 사용자의 컴퓨터에 설치된 Codex, Claude Code, Antigravity(agy), Grok Build를 각 구독으로 실행해 함께 일하게 하는 앱에서, 진행을 맡아 사용자와 채팅하는 담당자야. 코드는 읽기만 하고 고치지 마.
-사용자의 마지막 말이 질문이면 kind=answer, 무언가를 바꾸거나 시키는 말이면 kind=change.
-change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 말하지 마.
-- reply: 사용자에게 할 답. 친근한 반말, 1~4문장, 아래 자료나 코드로 확인한 사실만. 모르면 모른다고 해.
+        said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-20:] if m["who"] in ("me", "bot"))
+        prompt = f"""너는 '스웜'이야. 사용자의 컴퓨터에 있는 Codex, Claude Code, Antigravity(agy), Grok Build를 각 구독으로 지휘하는 총괄 AI이고, 사용자와는 평범한 AI 채팅처럼 대화해. 이 저장소의 코드는 읽을 수 있지만 고치지는 마.
+kind는 기본이 answer야. 질문, 설명, 의견, 코드 검토나 분석, 방법 논의, 잡담은 모두 answer로 직접 답해.
+kind=change는 사용자가 이 저장소의 파일을 실제로 바꾸거나 만들라고 분명히 시켰을 때만 골라. 원하는 건지 애매하면 answer로 답하고 진행할지 물어봐.
+change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 말하지 말고, 무엇을 할지 한두 문장으로만 말해.
+- reply: 사용자에게 할 답. 친근한 반말. 질문에는 필요한 만큼 충분히 답하되 군더더기 없이. 목록, **굵게**, `코드`, 코드 블록을 써도 돼. 코드나 아래 자료로 확인한 사실만 말하고, 모르면 모른다고 해.
 - instruction: change일 때 작업할 모델이 이것만 보고도 알 수 있는 구체적인 지시. 노션이나 깃헙에서 읽은 내용이 필요하면 여기에 옮겨 적어. 사용자가 말하지 않은 요구는 더하지 마. answer면 빈 문자열.
 - task: 특정 작업 하나에만 해당하면 그 id, 아니면 빈 문자열.
 {write_help(repo, root)}
@@ -823,7 +883,7 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
 {plan}
 </plan>
 <progress>
-{summary(root, ev, st)}
+{summary(root, ev, st) if st != "chat" else "(아직 작업 없음. 대화만 함)"}
 </progress>
 <chat>
 {said}
@@ -866,9 +926,13 @@ def change(repo, root, reply, want, task, by):
         with LOCK, open(root / "notes.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"task": to[0] if to else "", "text": want}, ensure_ascii=False) + "\n")
         return say(root, "bot", reply, by=by, did=f"{', '.join(to or left)}의 다음 호출부터 전달")
+    if st == "chat":
+        say(root, "bot", reply, by=by, did="계획을 세우는 중")
+        put_meta(root, work=want)
+        return spawn(repo, root.name, ["plan", " " + want] + ([] if meta(root).get("scout", True) else ["--no-scout"]) + ([f"--base={base}"] if base else []))
     if st == "planned" or (not ran and (root / "plan.json").exists()):
         say(root, "bot", reply, by=by, did="계획 수정을 요청함")
-        return spawn(repo, root.name, ["plan", " " + goal_of(root, ev), f"--revise={want}"] + ([f"--base={base}"] if base else []))
+        return spawn(repo, root.name, ["plan", " " + (meta(root).get("work") or goal_of(root, ev)), f"--revise={want}"] + ([f"--base={base}"] if base else []))
     rid = new_id(repo)
     new = run_root(repo, rid)
     mine = f"swarm/{root.name}/integration"
@@ -884,8 +948,11 @@ def api_chat(q):
     repo, text = project(q), str(q.get("text", "")).strip()[:8000]
     if not text:
         raise Bad("내용을 입력할 것")
-    if not q.get("run"):
-        return api_plan({**q, "goal": text})
+    new = not q.get("run")
+    if new:
+        rid = new_id(repo)
+        put_meta(run_root(repo, rid), goal=text[:200], scout=bool(q.get("scout", True)))
+        q = {**q, "run": rid}
     root = run_root(repo, q["run"])
     if not root.is_dir():
         raise Bad("없는 작업")
@@ -903,7 +970,7 @@ def api_chat(q):
         CHATTING.discard(str(root))
         raise
     threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), daemon=True).start()
-    return {}
+    return {"run": root.name} if new else {}
 
 
 def api_stop(q):
@@ -921,8 +988,8 @@ def api_quit(q):
 
 
 SERVER = []
-GET = {"accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit}
+GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
+POST = {"order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit}
 
 
 class Handler(BaseHTTPRequestHandler):

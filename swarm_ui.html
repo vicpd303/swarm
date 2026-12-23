@@ -45,7 +45,7 @@ small{font-size:13px;line-height:18px;color:var(--dim)}[hidden]{display:none!imp
 .bot{display:flex;gap:12px;align-items:flex-start}.bot .tx{white-space:pre-wrap;padding-top:1px}.note{color:var(--dim);font-size:13px;line-height:18px;display:flex;gap:8px;align-items:center}.note svg{width:16px;height:16px}
 .did{display:block;margin-top:4px;color:var(--dim);font-size:13px;line-height:18px}.tx .pill{margin-top:8px}
 .card{background:var(--card);border-radius:16px;overflow:hidden}.card>.hd{padding:16px 16px 12px}.hd b{display:block;font-size:17px;line-height:24px;font-weight:700}
-.card.err{padding:16px;display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 12px}.card.err b{color:var(--bad);font-weight:600}.card.err .why{grid-column:2;color:var(--dim);font-size:13px;line-height:20px;white-space:pre-wrap;max-height:120px;overflow:auto}.card.err .act{grid-column:2;margin-top:8px}
+.card.err{padding:16px;display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 12px}.card.err b{color:var(--bad);font-weight:600}.card.err .why{grid-column:2;color:var(--dim);font-size:13px;line-height:20px;white-space:pre-wrap;max-height:240px;overflow:auto}.card.err .act{grid-column:2;margin-top:8px}
 .li{width:100%;display:flex;gap:12px;align-items:center;min-height:56px;padding:8px 16px;border-top:1px solid var(--line)}button.li:hover{background:var(--hi)}.li .t{flex:1}.li .t b{display:block;font-weight:600;line-height:20px}.li .t small{display:block}.li>svg{width:16px;height:16px;color:var(--dim);transition:transform .15s}.li[aria-expanded=true]>svg{transform:rotate(90deg)}
 .ev{width:100%;display:flex;gap:12px;align-items:center;min-height:40px;border-radius:12px}.ev .t{flex:1}.ev b{font-weight:600}.ev small{font-variant-numeric:tabular-nums}.ev>svg{width:16px;height:16px;color:var(--dim);transition:transform .15s}.ev[aria-expanded=true]>svg{transform:rotate(90deg)}.ev:hover b{color:#fff}
 .steps{padding:4px 16px 12px 24px;border-top:1px solid var(--line);background:#141416}.steps .goal{padding:8px 0;color:var(--dim);font-size:13px;line-height:20px}
@@ -67,14 +67,51 @@ dialog{background:#1a1a1d;color:var(--ink);border:1px solid #3a3a40;border-radiu
 .st.spin::before{content:"";width:18px;height:18px;border-radius:50%;border:2px solid #4a4a52;border-top-color:var(--link);animation:turn .8s linear infinite}
 @keyframes turn{to{transform:rotate(1turn)}}@keyframes pop{from{transform:scale(.4);opacity:0}}@keyframes dash{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
 .cmd{display:inline-flex;gap:12px;align-items:center;margin-top:6px;min-height:32px;padding:0 12px;border-radius:8px;background:#0b0b0d;font-size:13px}.cmd:hover{background:var(--hi)}.cmd code{font:12.5px var(--mono)}.cmd span{color:var(--link)}
+/* 대화 속 계획 */
+.plan{flex:1;max-width:600px;background:var(--card);border-radius:16px;padding:12px 16px 14px;white-space:normal}.ph{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.ph b{font-weight:600}
+.more{color:var(--link);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.more:hover{background:var(--hi)}
+.plan ol{margin:0;padding:0 0 0 20px;display:grid;gap:2px}.plan li{padding:6px 4px;border-radius:8px}.plan li::marker{color:var(--dim)}.plan li .t{display:block}.plan .who{display:inline-flex;gap:6px;align-items:center;margin-top:2px;color:var(--dim);font-size:13px;line-height:18px}.plan .who .av{width:18px;height:18px;border-radius:5px;font-size:9px}
+.pm{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:13px;line-height:18px;color:var(--dim)}.pm code,.md code{font:12.5px var(--mono);background:#0b0b0d;padding:1px 6px;border-radius:5px;color:#d9d9e0}.pm span{border-radius:6px}
+.pa{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}.pa small{flex:1;min-width:180px}
+.md{white-space:normal}.md p{margin:0 0 8px}.md p:last-of-type{margin-bottom:0}.md .mh{font-weight:700}.md ul,.md ol{margin:0 0 8px;padding-left:22px}.md li{margin:2px 0}.md pre{margin:4px 0 10px}.md strong{font-weight:700}
+.avs{display:flex}.avs .av+.av{margin-left:-6px;box-shadow:0 0 0 2px var(--bg)}
 #askbox{flex:1;display:flex;align-items:flex-end;background:#0b0b0d;border:1px solid #47474e;border-radius:21px;transition:border-color var(--q)}#askbox:hover{border-color:#6a6a73}#askbox:focus-within{border-color:var(--link)}#ask{flex:1;background:none;border:0;outline:0;resize:none;height:40px;padding:9px 4px 9px 16px;line-height:22px}
 #askb{background:none;color:#7c7c85}#askb:not(:disabled){color:#fff;background:var(--blue);transform:scale(.8)}#askb:active:not(:disabled){transform:scale(.74)}#askb.busy{opacity:1}
-.flash{animation:flash 1.8s var(--e)}@keyframes flash{0%,40%{background-color:#1f3a63}}.run small.go{display:block;margin-top:-4px}
+.flash,.plan .flash{animation:flash 1.8s var(--e)}@keyframes flash{0%,40%{background-color:#1f3a63}}.run small.go{display:block;margin-top:-4px}
 #link i,#plug i{margin-top:5px}#link,#plug{display:flex;align-items:flex-start!important;gap:8px;align-items:center;margin-top:4px;color:var(--dim);font-size:13px;line-height:18px}#plug:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .li small.one{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}.acct{display:flex;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid var(--line)}.acct .t{flex:1}.acct b,.acct small{display:block}.acct .more{color:var(--dim);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.acct .more:hover{background:var(--hi);color:var(--ink)}
 .cli{border-top:1px solid var(--line);padding:4px 0}.cli summary{cursor:pointer;color:var(--dim);font-size:13px;line-height:18px;padding:12px 0}.cli summary:hover{color:var(--ink)}
 .actc{margin-top:12px;background:var(--card);border-radius:14px;overflow:hidden;white-space:normal;max-width:560px}.actc .li{border-top:0}.actc pre{margin:0 16px 12px}.ar{display:flex;gap:8px;align-items:center;padding:0 16px 12px;font-size:13px;line-height:18px;color:var(--dim)}.ar.ok{color:var(--ok)}.ar.bad{color:var(--bad)}.ar svg{width:16px;height:16px}.ar .pill{margin:0;font-size:15px}.ar a{color:var(--link)}.bot .tx{flex:1}
 .svc{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.svc .t{flex:1}.svc b{display:block;font-weight:600;line-height:20px}.via{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;line-height:18px;color:var(--dim)}.via .av{width:20px;height:20px;font-size:10px;border-radius:6px}#svcs{max-height:min(440px,52vh);overflow:auto;border-bottom:1px solid var(--line);margin-right:-8px;padding-right:8px}
+/* 사용량 */
+dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
+#tanks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 20px}
+.tank{background:#141416;border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px}.tank.low{border-color:#5a2a26}
+.glass{position:relative;height:132px;border-radius:12px 12px 18px 18px;background:#0b0b0d;border:1px solid #303036;overflow:hidden;margin-bottom:6px}
+.liquid{position:absolute;left:0;right:0;bottom:0;height:calc(var(--lv)*100%);background:linear-gradient(to top,color-mix(in srgb,var(--c) 70%,#000),color-mix(in srgb,var(--c) 92%,#fff 8%));transition:height 1.2s var(--e)}
+.wave{position:absolute;left:0;top:-9px;width:200%;height:10px;stroke:none;fill:color-mix(in srgb,var(--c) 92%,#fff 8%);animation:wave var(--speed) linear infinite}
+.boiling .wave{top:-11px;height:12px}
+@keyframes wave{to{transform:translateX(-50%)}}
+.bub{position:absolute;left:var(--x);bottom:-10px;width:var(--s);height:var(--s);border-radius:50%;border:1.5px solid #ffffffb0;background:#ffffff22;animation:rise var(--speed) var(--d) infinite ease-in;opacity:0}
+@keyframes rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.9}60%{transform:translate(4px,-60px)}100%{transform:translate(-3px,-130px) scale(1.15);opacity:0}}
+.boiling .liquid{animation:jitter .35s infinite alternate}@keyframes jitter{to{transform:translateY(-1.5px)}}
+.unknown{background:repeating-linear-gradient(135deg,#0b0b0d 0 8px,#121215 8px 16px)}
+.lvl{position:absolute;inset:0;display:grid;place-content:center;text-align:center;text-shadow:0 1px 6px #000}.lvl b{font-size:28px;line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}.lvl small{color:#e8e8ee}
+.tn{display:flex;gap:8px;align-items:center}.plan2{margin-top:-4px}
+.wr{display:grid;grid-template-columns:auto 1fr;gap:0 8px;font-size:13px;line-height:18px}.wr span{color:var(--dim)}.wr b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.wr small{grid-column:1/-1;font-size:12px}
+.ch{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:4px 0 8px}.ch b{font-size:16px}
+#chart{background:#141416;border:1px solid var(--line);border-radius:16px;padding:12px 16px 14px;margin-bottom:20px}#chart svg{width:100%;height:auto;display:block}
+#chart .grid{stroke:#2a2a30;stroke-width:1}#chart .ax{fill:var(--dim);stroke:none;font-size:11px;font-weight:400;font-family:inherit}#chart .nowl{stroke:#55555c;stroke-dasharray:2 4}
+#chart .past{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+#chart .proj{fill:none;stroke-width:2;stroke-dasharray:6 7;stroke-linecap:round;opacity:.85;animation:flow 1.2s linear infinite}@keyframes flow{to{stroke-dashoffset:-26}}
+#chart .dot{stroke:none;animation:dotp 2s ease-in-out infinite}@keyframes dotp{50%{r:6}}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--dim);margin-top:6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}.empty2{color:var(--dim);margin:24px 0;text-align:center}
+.role{border-top:1px solid var(--line);padding:12px 0}.rh{display:flex;gap:10px;align-items:center}.rh b{font-weight:600}.rh .more{margin-left:auto}.rx{display:block;margin:-2px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.chip{display:inline-flex;gap:6px;align-items:center;padding:4px 10px 4px 4px;border-radius:10px;background:var(--hi);font-size:13px;line-height:18px}.chip.dim{opacity:.6}.chip small{color:var(--warn)}.arr{color:var(--dim)}.tier{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
+.edr{margin-top:10px;background:#0f0f11;border-radius:12px;padding:8px 10px}.eri{display:flex;gap:10px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
+@media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
 #where{display:flex;gap:8px;align-items:center;margin-bottom:12px}#where .f{margin:0;flex:1}#where .round{background:var(--hi)}#dirs{height:min(360px,45vh);overflow:auto;border-top:1px solid var(--line)}#dirs .li{min-height:48px;padding:4px 8px;border-top:0;border-radius:10px}#dirs .li>svg:first-child{width:20px;height:20px}
 #toast{position:fixed;inset:24px auto auto 50%;margin:0;border:0;transform:translateX(-50%);max-width:min(440px,calc(100vw - 32px));background:#3a2322;color:#ffd9d4;padding:12px 16px;border-radius:14px;z-index:5}
 @media(max-width:760px){body{grid-template-columns:minmax(0,1fr)}#side{border:0}body.chat #side,body:not(.chat) #main{display:none}#back{display:grid}#in{padding:16px 16px 8px}#dock{padding:8px 12px 12px}#menu{left:12px}.run{grid-template-columns:1fr}.me{max-width:90%}}
@@ -132,13 +169,13 @@ const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'
 const CN={claude:'Claude Code',codex:'Codex',agy:'agy',grok:'Grok'},GL={claude:'Cl',codex:'Cx',agy:'Ag',grok:'Gr'};
 const EN={opus:'Opus 5.5',astra:'Astra',sol:'Sol',neon:'Neon',carbon:'Carbon',helium:'Helium',orchestrator:'Orchestrator',grok:'Grok 4.7'},EV={opus:'claude',astra:'codex',sol:'codex',neon:'agy',carbon:'agy',helium:'agy',orchestrator:'agy',grok:'grok'};
 const av=(v,s)=>h('span',{className:`av ${s?'s ':''}${v||'test'}`,'aria-hidden':'true'},GL[v]||(v?v[0].toUpperCase():ic('flask')));
-const ST={running:'진행 중',planned:'계획 확인 필요',done:'완료',attention:'일부 확인 필요',error:'오류로 멈춤',stopped:'중지함'};
+const ST={chat:'대화',running:'진행 중',planned:'계획 확인 필요',done:'완료',attention:'일부 확인 필요',error:'오류로 멈춤',stopped:'중지함'};
 const dur=s=>{s=Math.max(0,Math.floor(s));return s<60?s+'초':Math.floor(s/60)+'분 '+s%60+'초'};
 const hash=new URLSearchParams(location.hash.slice(1)),T=hash.get('t')||'',solo=hash.get('solo')==='1';
 const CL=['claude','codex','agy','grok'],crew=CL.map(cli=>({cli,busy:true}));let P=[],cur=hash.get('p'),run=null,D=null,to='',scout=true,busy=false,find='',skew=0,redo=false;
 const shut=new Set,open=new Set,typed={},jumped=new Set;let draft=null,draftKey='';
 if(solo)document.body.classList.add('solo');
-async function api(name,body){const get=['projects','run','log','diff','crew','dirs','icons','plugins','accounts','svcicons'].includes(name);
+async function api(name,body){const get=['projects','run','log','diff','crew','dirs','icons','plugins','accounts','svcicons','usage'].includes(name);
  const r=await fetch('/api/'+name+(get&&body?'?'+new URLSearchParams(body):''),{method:get?'GET':'POST',headers:{'X-Token':T,...(get?{}:{'Content-Type':'application/json'})},body:get?undefined:JSON.stringify(body||{})});
  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 let tt;function toast(m){const e=$('#toast');e.textContent=m;if(e.matches(':popover-open'))e.hidePopover();e.showPopover();clearTimeout(tt);tt=setTimeout(()=>e.hidePopover(),7000)}
@@ -215,6 +252,56 @@ function plugSheet(){sheet('플러그인','계정을 한 번 연결하면 모든
 setInterval(()=>{if($('#dlg').open&&$('#svcs')&&!document.hidden)checkPlug(true)},15000);
 $('#plug').onclick=plugSheet;
 
+/* ---------- 구독과 사용량: 물통(남은 양), 그래프(흐름과 예상), 모델 순서 ---------- */
+const VC={claude:'#e58a62',codex:'#4fbf9b',agy:'#6c9bff',grok:'#b79af0'},PLANS={claude:'Claude Pro',codex:'ChatGPT Plus',agy:'Google AI Pro',grok:'Grok Plus'};
+let U=null,uTimer=0,editRole='';
+const ago=t=>{const s=Math.max(0,Date.now()/1000+skew-t);return s<60?'방금':s<3600?Math.floor(s/60)+'분 전':s<86400?Math.floor(s/3600)+'시간 전':Math.floor(s/86400)+'일 전'};
+const until=t=>{const s=t-(Date.now()/1000+skew);if(s<=0)return'곧';const d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}일 ${hh}시간`:hh?`${hh}시간 ${m}분`:`${Math.max(1,m)}분`};
+const pct=x=>Math.round(x*100)+'%';
+async function usageSheet(){sheet('구독과 사용량','남은 양은 각 서비스가 알려준 값이야. Claude와 Codex는 스웜이 부를 때마다, agy는 1분마다 새로 받아와.',[h('div',{id:'tanks'}),h('div',{id:'chart'}),h('div',{id:'roles'}),h('div',{style:'display:flex;gap:12px;align-items:center;margin-top:12px'},h('button',{className:'pill',onclick:()=>check()},'로그인 다시 확인'),h('small',{id:'ustat',role:'status'}))]);
+ $('#dlg').classList.add('wide');$('#dlg').addEventListener('close',()=>{$('#dlg').classList.remove('wide');clearInterval(uTimer)},{once:true});check();await pullUsage();clearInterval(uTimer);uTimer=setInterval(()=>{if($('#tanks')&&!document.hidden)pullUsage()},3000)}
+async function pullUsage(){try{U=await api('usage');skew=U.now-Date.now()/1000;paintUsage()}catch(e){$('#ustat')&&($('#ustat').textContent=e.message)}}
+let tankSig='',chartSig='',roleSig='';
+function paintUsage(){if(!U||!$('#tanks'))return;const tk=JSON.stringify([U.usage,crew]);if(tk!==tankSig){tankSig=tk;paintTanks()}
+ const cs=JSON.stringify(CL.map(c=>U.usage[c].hist.slice(-200)))+Math.floor(Date.now()/60000);if(cs!==chartSig){chartSig=cs;paintChart()}
+ const rs=JSON.stringify([U.roles,U.auto,editRole]);if(rs!==roleSig){roleSig=rs;paintRoles()}$('#ustat').textContent=new Date().toLocaleTimeString('ko-KR')+' 기준'}
+function tank(c,u){const left=u.left,lv=left==null?null:Math.max(0,Math.min(1,left)),boil=u.active,low=lv!=null&&lv<.2,cr=crew.find(x=>x.cli===c)||{};
+ const g=h('div',{className:'glass'+(boil?' boiling':'')+(lv==null?' unknown':''),style:`--c:${VC[c]};--lv:${lv==null?0:lv};--speed:${boil?Math.max(.6,1.6-boil*.3):4.5}s`},
+  h('div',{className:'liquid'},h('svg',{viewBox:'0 0 200 20',preserveAspectRatio:'none',className:'wave','aria-hidden':'true'},[]),Array.from({length:boil?14:6},(_,i)=>h('i',{className:'bub',style:`--x:${(i*37)%92+4}%;--d:${(i*0.37)%2.4}s;--s:${4+(i*5)%7}px`}))),
+  h('div',{className:'lvl'},h('b',{},lv==null?'?':pct(lv)),h('small',{},lv==null?'아직 모름':boil?`${boil}개 작업 중`:'남음')));
+ const w=g.querySelector('svg');w.innerHTML='<path d="M0 10 Q 25 2 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/>';
+ const rows=u.windows.map(x=>h('div',{className:'wr'},h('span',{},x.name),h('b',{className:x.left<.2?'bad':x.left<.5?'warn':''},pct(x.left)+' 남음'),h('small',{},x.expired?'초기화됨':x.reset?until(x.reset)+' 뒤 초기화':'')));
+ const note=u.blocked?h('small',{className:'bad'},`한도에 걸려서 ${new Date(u.blocked*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}까지 다른 모델로 넘겨`)
+  :c==='grok'?h('small',{},`Grok은 남은 양을 알려주지 않아. 오늘 ${u.calls_day}번, 이번 주 ${u.calls_week}번 썼어`)
+  :u.pressure>=2?h('small',{className:'bad'},'거의 다 써서 초기화될 때까지 다른 모델에 먼저 맡겨'):!u.windows.length?h('small',{},c==='agy'?'agy usage에서 읽지 못했어. agy를 최신으로 업데이트해줘':'스웜이 한 번 부르면 나와'):h('small',{},ago(Math.max(...u.windows.map(x=>x.at)))+' 기준'+(u.pressure>=.35&&u.pressure<2?', 아껴 쓰는 중':''));
+ return h('div',{className:'tank'+(low?' low':'')},g,h('div',{className:'tn'},av(c,1),h('b',{},CN[c])),h('small',{className:'plan2'},PLANS[c]+(cr.state&&cr.state!=='ok'&&cr.state!=='unknown'?`, ${cr.text}`:'')),rows,note)}
+function paintTanks(){$('#tanks').replaceChildren(...CL.map(c=>tank(c,U.usage[c])))}
+function paintChart(){const W=640,H=200,P=[36,12,16,26],now=Date.now()/1000+skew,t0=now-86400,t1=now+86400,X=t=>P[0]+(t-t0)/(t1-t0)*(W-P[0]-P[1]),Y=v=>P[2]+(1-v)*(H-P[2]-P[3]);
+ const NS='http://www.w3.org/2000/svg',el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e},svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'구독별 남은 사용량 변화와 예상'});
+ for(const v of[0,.5,1]){svg.append(el('line',{x1:P[0],x2:W-P[1],y1:Y(v),y2:Y(v),class:'grid'}));const t=el('text',{x:P[0]-6,y:Y(v)+4,class:'ax','text-anchor':'end'});t.textContent=pct(v);svg.append(t)}
+ [[t0,'어제 이 시각'],[now,'지금'],[t1,'내일 이 시각']].forEach(([t,l],i)=>{const x=el('text',{x:X(t),y:H-6,class:'ax','text-anchor':['start','middle','end'][i]});x.textContent=l;svg.append(x)});
+ svg.append(el('line',{x1:X(now),x2:X(now),y1:P[2],y2:H-P[3],class:'nowl'}));let any=false;const leg=[];
+ for(const c of CL){const u=U.usage[c],hs=u.hist.filter(p=>p[0]>=t0);if(u.left==null&&!hs.length)continue;any=true;const pts=[...hs.map(p=>[p[0],p[1]]),[now,u.left??hs.at(-1)[1]]];
+  if(pts.length>1)svg.append(el('path',{d:'M'+pts.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' L'),class:'past',stroke:VC[c]}));
+  const rec=u.hist.filter(p=>p[0]>now-3*3600),rate=rec.length>1?Math.max(0,(rec[0][1]-rec.at(-1)[1])/Math.max(600,rec.at(-1)[0]-rec[0][0])):0,cur=u.left??1;
+  const tight=u.windows.filter(w=>!w.expired&&w.reset).sort((a,b)=>a.left-b.left)[0],rs=tight?.reset&&tight.reset<t1?tight.reset:null,end=rs||t1,hit=rate>0?Math.min(end,now+cur/rate):end,fut=[[now,cur],[hit,Math.max(0,cur-rate*(hit-now))]];
+  const after=Math.min(1,...u.windows.filter(w=>w!==tight&&!w.expired).map(w=>w.left));if(hit<end)fut.push([end,0]);if(rs)fut.push([rs,after],[t1,Math.max(0,after-rate*(t1-rs))]);
+  svg.append(el('path',{d:'M'+fut.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' L'),class:'proj',stroke:VC[c]}));svg.append(el('circle',{cx:X(now),cy:Y(cur),r:4,fill:VC[c],class:'dot'}));
+  leg.push(h('span',{},h('i',{style:`background:${VC[c]}`}),CN[c]+' '+(rate>0?(hit<end?`${until(hit)} 뒤 바닥`:'초기화 전까지 버팀'):'지금 속도면 여유')))}
+ $('#chart').replaceChildren(h('div',{className:'ch'},h('b',{},'흐름과 예상'),h('small',{},'실선은 지난 하루, 점선은 최근 3시간 속도로 계속 쓸 때 예상')),any?svg:h('p',{className:'empty2'},'사용 기록이 쌓이면 여기에 그래프가 그려져'),h('div',{className:'leg'},leg))}
+const chip=(e,why)=>h('span',{className:'chip'+(why?' dim':'')},av(U.engines[e],1),EN[e]||e,why&&h('small',{},why));
+const saveOrder=(role,order)=>act(async()=>{U=await api('order',{role,order});editRole='';paintUsage()});
+function paintRoles(){const rows=U.roles.map(r=>{const rv=r.role==='review',flat=x=>rv?x.flat():x,ed=editRole===r.role;
+  const now=rv?r.now.map((t,i)=>h('span',{className:'tier'},i?h('span',{className:'arr'},'→'):'',t.map(e=>chip(e,r.why[e])))):r.now.map((e,i)=>[i?h('span',{className:'arr'},'→'):'',chip(e,r.why[e])]);
+  return h('div',{className:'role'},h('div',{className:'rh'},h('b',{},r.name),r.moved&&h('small',{className:'warn'},'남은 양 때문에 순서가 바뀜'),r.custom&&h('small',{},'직접 정함'),h('button',{className:'more',onclick:()=>{editRole=ed?'':r.role;paintUsage()}},ed?'닫기':'바꾸기')),h('div',{className:'chips'},now),ed&&roleEditor(r))});
+ $('#roles').replaceChildren(h('div',{className:'ch'},h('b',{},'모델 순서'),h('label',{className:'sw'},h('input',{type:'checkbox',checked:U.auto,onchange:act(async e=>{U=await api('order',{auto:e.target.checked});paintUsage()})}),h('span',{},'남은 양에 따라 자동으로 바꾸기'))),
+  h('small',{className:'rx'},'앞 모델이 먼저 일하고, 실패하거나 한도에 걸리면 다음으로 넘어가. 자동이 켜져 있으면 주간 한도를 일정보다 빨리 쓰는 모델과 5시간 한도를 60% 넘게 쓴 모델을 뒤로 미루고, 95% 넘게 쓴 모델은 맨 뒤로 보내.'),...rows)}
+function roleEditor(r){const rv=r.role==='review';let list=structuredClone(r.base);const all=Object.keys(U.engines),box=h('div',{className:'edr'});
+ const paint=()=>{const items=list.map((x,i)=>h('div',{className:'eri'},h('span',{className:'n'},i+1),rv?h('span',{className:'chips'},x.map(e=>chip(e))):chip(x),h('span',{className:'ebtn'},h('button',{className:'round s',disabled:!i,'aria-label':'위로',onclick:()=>{[list[i-1],list[i]]=[list[i],list[i-1]];paint()}},ic('up')),h('button',{className:'round s',disabled:i===list.length-1,'aria-label':'아래로',onclick:()=>{[list[i+1],list[i]]=[list[i],list[i+1]];paint()}},ic('down')),h('button',{className:'round s',disabled:list.length<2,'aria-label':'빼기',onclick:()=>{list.splice(i,1);paint()}},ic('stop')))));
+  const used=new Set(rv?list.flat():list),pick=h('select',{className:'f','aria-label':'모델 추가'},h('option',{value:''},'모델 추가'),all.filter(e=>!used.has(e)).map(e=>h('option',{value:e},`${EN[e]||e} (${CN[U.engines[e]]})`)));
+  pick.onchange=()=>{if(pick.value){list.push(rv?[pick.value]:pick.value);paint()}};
+  box.replaceChildren(...items,h('div',{className:'erf'},pick,h('button',{className:'pill blue',onclick:saveOrder(r.role,list)},'저장'),h('button',{className:'pill',onclick:saveOrder(r.role,null)},'기본값으로')),rv&&h('small',{},'리뷰는 한 단계에 여러 모델을 둘 수 있어. 코드를 쓴 회사의 모델은 자동으로 빠져.'))};paint();return box}
+
 /* ---------- 이동 ---------- */
 function go(p,r){cur=p;run=r===undefined?(P.find(x=>x.path===p)?.runs[0]?.id||null):r;D=null;draft=null;draftKey='';redo=false;open.clear();nodes.clear();$('#in').replaceChildren();stick=true;document.body.classList.add('chat');$('#msg').value=typed[key()]||'';grow();menu(false);tick(true);if(!run)$('#msg').focus()}
 function openProject(){browse('')}
@@ -246,12 +333,15 @@ const unfold=el=>{const b=flipped&&el.querySelector(`[data-k="${CSS.escape(flipp
 const evRow=(b,past)=>{const on=open.has(b.id),live=!b.t1&&D.status==='running';return[h('button',{className:'ev','data-k':b.id,'aria-expanded':String(on),onclick:flip(b.id)},av(b.v,1),h('span',{className:'t'},h('b',{},b.name),' ',h('small',{},live&&past?VERB[b.role]:past&&b.st!=='fail'?PAST[b.role]:b.role,' ',time(b),' ',res(b))),ic('right')),on&&h('pre',{'data-log':b.id,tabIndex:0},'불러오는 중')]};
 function items(){ // [열쇠, 시각, 바뀌었는지 비교할 값, 그리는 함수]
  const m=model(),on=D.status==='running',L=[],o=id=>open.has(id);
- const t0=D.events[0]?.t||D.chat[0]?.t||0;L.push(['goal',0,D.goal,()=>h('div',{className:'me'},D.goal)]);
- m.pre.forEach(b=>L.push(['c:'+b.id,b.t0,[b,o(b.id),on],()=>h('div',{},evRow(b,1))]));
- D.chat.forEach((c,i)=>c.who!=='act'&&L.push(['m:'+i,c.t||t0+i/1e3,c.actions?[c,c.actions.map(a=>[D.chat.findLast(x=>x.ref===a.id),open.has('a:'+a.id)])]:c,()=>c.who==='me'?h('div',{className:'me'},c.to&&h('small',{},CN[c.to]+'에게'),c.text):h('div',{className:'bot'},av(c.by||'claude',1),h('div',{className:'tx'+(c.bad?' warn':'')},c.text,c.did&&h('span',{className:'did'},c.did),(c.actions||[]).map(a=>actCard(a,D.chat.findLast(x=>x.ref===a.id))),c.run&&h('div',{},h('button',{className:'pill',onclick:()=>go(cur,c.run)},'이어진 대화 열기'))))]));
+ const t0=D.events[0]?.t||D.chat[0]?.t||0;if(!D.chat.some(c=>c.who==='me'))L.push(['goal',0,D.goal,()=>h('div',{className:'me'},D.goal)]);
+ const preDone=m.pre.length&&m.pre.every(b=>b.t1);
+ if(preDone){const x=o('pre'),ok=m.pre.filter(b=>b.st==='ok');L.push(['pre',m.pre[0].t0,[m.pre,x,[...open]],()=>h('div',{},h('button',{className:'ev','aria-expanded':String(x),'data-k':'pre',onclick:flip('pre')},h('span',{className:'avs'},[...new Set(ok.map(b=>b.v))].map(v=>av(v,1))),h('span',{className:'t'},h('small',{},ok.map(b=>`${b.name} ${b.role}`).join(', ')+' 끝, '+dur(m.pre.at(-1).t1-m.pre[0].t0)+(m.pre.length>ok.length?`. ${m.pre.length-ok.length}개는 실패해서 넘어감`:''))),ic('right')),x&&m.pre.map(b=>evRow(b,1)))])}
+ else m.pre.forEach(b=>L.push(['c:'+b.id,b.t0,[b,o(b.id),on],()=>h('div',{},evRow(b,1))]));
+ D.chat.forEach((c,i)=>c.who!=='act'&&L.push(['m:'+i,c.t||t0+i/1e3,c.actions?[c,c.actions.map(a=>[D.chat.findLast(x=>x.ref===a.id),open.has('a:'+a.id)])]:c,()=>c.who==='me'?h('div',{className:'me'},c.to&&h('small',{},CN[c.to]+'에게'),c.text):h('div',{className:'bot'},av(c.by||'claude',1),h('div',{className:'tx'+(c.bad?' warn':' md')},c.bad?c.text:md(c.text),c.did&&h('span',{className:'did'},c.did),(c.actions||[]).map(a=>actCard(a,D.chat.findLast(x=>x.ref===a.id))),c.run&&h('div',{},h('button',{className:'pill',onclick:()=>go(cur,c.run)},'이어진 대화 열기'))))]));
   if((D.status==='planned'||redo)&&D.plan)L.push(['plan',9.5e12,[draftKey,[...open].filter(x=>x.startsWith('p:')),!!D.thinking,D.chat.length],planCard]);
  if(m.runEv)L.push(['run',m.runEv.t,[m.tasks,[...open],on,m.last.name],()=>runCard(m,on)]);
  m.tasks.filter(t=>t.stage==='human').forEach(t=>L.push(['h:'+t.id,t.tw,[t.why,o('w:'+t.id)],()=>h('div',{className:'card err'},h('span',{className:'bad'},ic('alert')),h('b',{},t.id+' 직접 확인 필요'),h('div',{className:'why'},t.why||'이유가 기록되지 않음'))]));
+ D.events.forEach((x,i)=>x.k==='note'&&L.push(['n:'+i,x.t,x.text,()=>h('div',{className:'note'},ic('check'),x.text)]));
  const e=m.last;
  if(e.name==='error'&&D.status!=='planned')L.push(['err',e.t,e.msg,()=>h('div',{className:'card err'},h('span',{className:'bad'},ic('alert')),h('b',{},'오류로 멈춤'),h('div',{className:'why'},e.msg||D.console||''))]);
  else if(D.status==='error'&&e.name!=='error')L.push(['err',9e10,1,()=>h('div',{className:'card err'},h('span',{className:'bad'},ic('alert')),h('b',{},'예상치 못하게 멈춤'),h('div',{className:'why'},(D.console||'').trim().slice(-1200)||'컴퓨터가 꺼졌거나 프로그램이 종료됨'))]);
@@ -265,6 +355,13 @@ function actCard(a,r){const k='a:'+a.id,x=open.has(k),sv=a.service,A=a.args,tx=s
  const go=ok=>act(async()=>{await api('act',{p:cur,run,id:a.id,ok});await tick()});
  return h('div',{className:'actc'},h('button',{type:'button',className:'li','data-k':k,'aria-expanded':String(x),onclick:flip(k)},av(sv),h('span',{className:'t'},h('b',{},a.summary),h('small',{},(SN[sv]||sv)+(sv==='github'?' '+A.slice(0,2).join(' '):' '+a.tool))),ic('right')),x&&h('pre',{},tx),
   r?.st==='ok'?h('div',{className:'ar ok'},ic('check'),h('span',{},'실행함'),r.url&&h('a',{href:r.url,target:'_blank',rel:'noopener noreferrer'},'열어 보기')):r?.st==='no'?h('div',{className:'ar'},'안 하기로 함'):[r?.st==='fail'&&h('div',{className:'ar bad'},'실패: '+r.text),h('div',{className:'ar'},h('button',{type:'button',className:'pill blue',onclick:go(true)},r?'다시 실행':'실행'),h('button',{type:'button',className:'pill',onclick:go(false)},'안 함'),!x&&h('small',{},'누르기 전에 내용을 펼쳐 볼 수 있어'))])}
+/* 답에 쓰인 마크다운 일부만 그린다. 글자는 모두 textContent로 넣는다 */
+function inl(t){const out=[];let m,re=/(\*\*([^*]+)\*\*|`([^`]+)`)/g,i=0;while((m=re.exec(t))){if(m.index>i)out.push(t.slice(i,m.index));out.push(m[2]?h('strong',{},m[2]):h('code',{},m[3]));i=re.lastIndex}if(i<t.length)out.push(t.slice(i));return out}
+function md(text){const out=[],parts=String(text).split(/^```[^\n]*\n?/m);parts.forEach((p,k)=>{if(k%2){out.push(h('pre',{},p.replace(/\n$/,'')));return}let list=null,para=[];const flush=()=>{if(para.length){out.push(h('p',{},inl(para.join('\n'))));para=[]}};
+ for(const l of p.split('\n')){const li=l.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/),hd=l.match(/^#{1,4}\s+(.*)/);
+  if(li){flush();const tag=li[1]?'ol':'ul';if(!list||list.tagName.toLowerCase()!==tag){list=h(tag);out.push(list)}list.append(h('li',{},inl(li[2])));continue}
+  list=null;if(hd){flush();out.push(h('p',{className:'mh'},inl(hd[1])));continue}if(!l.trim()){flush();continue}para.push(l)}flush()});return out}
+const go2=r=>go(cur,r);
 function edit(){redo=true;draftKey='';stick=true;draw()}
 function runCard(m,on){const n=m.tasks.filter(t=>t.stage==='merged').length;return h('div',{className:'card'},h('div',{className:'hd'},h('b',{},`작업 ${m.tasks.length}개`),h('small',{},`${n}개 병합`)),m.tasks.map(t=>{const x=open.has('t:'+t.id),live=t.steps.filter(b=>!b.t1&&on),s=t.stage,v=live[0]?.v??EV[t.owner];
   return[h('button',{className:'li','data-k':'t:'+t.id,'aria-expanded':String(x),onclick:flip('t:'+t.id)},av(v),h('span',{className:'t'},h('b',{},t.id),h('small',{className:s==='human'?'bad':''},live.length&&s!=='setup'?[live.map(b=>b.name).join(', '),' ',live[0].role?VERB[live[0].role]:'도는 중',' ',time(live[0])]:!on&&!['merged','human'].includes(s)?'중단됨':SG[s]||'대기 중')),h('i',{className:'sp '+(s==='merged'?'done':s==='human'?'error':live.length?'running':'')}),ic('right')),
@@ -275,7 +372,13 @@ function doneCard(e,m){const ok=e.merged===e.total,t0=m.runEv?.t||e.t;return h('
 function planCard(){const p=proj(),re=()=>{draftKey+='.';draw()},wait=!!D.thinking,fl=k=>flash.has(k)?' flash':'';
  const F=(l,v,set,rows,ph)=>h('label',{},l,rows?h('textarea',{className:'f',rows,value:v,placeholder:ph,oninput:e=>set(e.target.value)}):h('input',{className:'f',value:v,oninput:e=>set(e.target.value)}));
  const rk='p:~review',rx=open.has(rk),rv=draft.review,last=D.chat.findLast(c=>c.who==='bot'),ask=()=>{const t=$('#ask').value.trim();if(t)$('#askb').click()};
- return h('form',{className:'card',id:'planc',onsubmit:act(async()=>{const r=await api('start',{p:cur,run,plan:draft,test:draft.test,setup:draft.setup});redo=false;await load();go(cur,r.run)})},
+ const go=act(async()=>{const r=await api('start',{p:cur,run,plan:draft,test:draft.test,setup:draft.setup});redo=false;await load();go2(r.run)}),full=open.has('p:~all')||!draft.test.trim(),pv=model().pre.findLast(b=>b.role==='계획'&&b.st==='ok')?.v||'claude';
+ if(!full){const first=g=>g.split(/(?<=[.!?。])\s|\n/)[0];return h('div',{className:'bot'},av(pv,1),h('form',{className:'plan',id:'planc',onsubmit:go},
+  h('div',{className:'ph'},h('b',{},draft.tasks.length>1?`${draft.tasks.length}단계로 나눠서 할게`:'이렇게 할게'),h('button',{type:'button',className:'more','data-k':'p:~all',onclick:flip('p:~all')},'자세히')),
+  h('ol',{},draft.tasks.map(t=>h('li',{className:fl(t.id).trim()},h('span',{className:'t'},first(t.goal)),h('span',{className:'who'},av(EV[t.owner],1),EN[t.owner])))),
+  h('div',{className:'pm'},h('span',{className:fl('test').trim()},'테스트 ',h('code',{},draft.test)),draft.setup&&h('span',{className:fl('setup').trim()},'준비 ',h('code',{},draft.setup)),h('span',{className:fl('review').trim()},'리뷰 '+(draft.review.length?draft.review.map(e=>EN[e]).join(', '):'자동')),draft.context&&h('span',{className:fl('context').trim()},'참고 자료 있음')),
+  h('div',{className:'pa'},h('button',{className:'pill blue',disabled:wait},'실행'),redo&&h('button',{type:'button',className:'pill',onclick:()=>{redo=false;draw()}},'취소'),h('small',{},wait?'고치는 중':'바꿀 게 있으면 아래에 말해줘. 실행 전에는 코드를 건드리지 않아'))))}
+ return h('form',{className:'card',id:'planc',onsubmit:go},
   h('div',{className:'hd'},h('b',{},`이렇게 ${draft.tasks.length}개로 나눴어`),h('small',{},'눌러서 직접 고치거나, 아래에 말로 해도 돼. 실행 전에는 코드를 건드리지 않아')),
   draft.tasks.map((t,i)=>{const k='p:'+t.id,x=open.has(k);return[h('button',{type:'button',className:'li'+fl(t.id),'data-k':k,'aria-expanded':String(x),onclick:flip(k)},av(EV[t.owner]),h('span',{className:'t'},h('b',{},t.id),h('small',{},t.goal)),h('small',{},EN[t.owner]),ic('right')),
    x&&h('div',{className:'edit'},h('label',{style:'padding-top:12px'},'담당',h('select',{className:'f',onchange:e=>{t.owner=e.target.value;re()}},D.owners.map(o=>h('option',{value:o,selected:o===t.owner},EN[o])))),
@@ -288,9 +391,7 @@ function planCard(){const p=proj(),re=()=>{draftKey+='.';draw()},wait=!!D.thinki
    open.has('p:~ref')&&h('div',{className:'edit'},h('div',{style:'padding-top:12px'},F('Claude가 읽어 온 내용',draft.context,v=>draft.context=v,8)))],
   h('div',{className:'run'},h('label',{},'테스트 명령',h('input',{id:'test',className:'f'+fl('test'),spellcheck:false,required:true,value:draft.test,oninput:e=>draft.test=e.target.value})),h('label',{},'준비 명령',h('input',{id:'setup',className:'f'+fl('setup'),spellcheck:false,value:draft.setup,placeholder:'없음',oninput:e=>draft.setup=e.target.value})),
    p?.why&&draft.test===p.test&&h('small',{className:'go'},'자동으로 채웠어: '+p.why),
-   h('div',{className:'go'},h('div',{id:'askbox'},h('textarea',{id:'ask',rows:1,disabled:wait,placeholder:wait?'고치는 중':'편집 사항 있어?','aria-label':'계획 편집 요청',value:typed['ask'+key()]||'',oninput:e=>{typed['ask'+key()]=e.target.value;$('#askb').disabled=!e.target.value.trim();fit(e.target)},onkeydown:e=>{if(e.key==='Enter'&&!e.shiftKey){if(e.isComposing||e.keyCode===229)return;e.preventDefault();ask()}}}),
-     h('button',{type:'button',id:'askb',className:'round'+(wait?' busy':''),'aria-label':'편집 요청 보내기',disabled:wait||!(typed['ask'+key()]||'').trim(),onclick:act(async()=>{const t=$('#ask').value.trim();if(!t)return;await api('chat',{p:cur,run,text:t,to:'',plan:draft,edit:true});delete typed['ask'+key()];await tick()})},ic('up'))),
-    redo&&h('button',{type:'button',className:'pill',onclick:()=>{redo=false;draw()}},'취소'),h('button',{className:'pill blue',disabled:wait},'실행')),
+   h('div',{className:'go'},h('button',{type:'button',className:'pill',onclick:flip('p:~all')},'간단히 보기'),h('span',{style:'display:flex;gap:8px'},redo&&h('button',{type:'button',className:'pill',onclick:()=>{redo=false;draw()}},'취소'),h('button',{className:'pill blue',disabled:wait},'실행'))),
    h('small',{className:'go',role:'status'},wait?'계획을 고치는 중. 끝나면 바뀐 곳이 표시돼':last?.did?.startsWith('바뀐')?last.did:'예: 첫 작업은 Opus한테, 테스트는 npm run build로, 노션 기획서도 참고해줘')))}
 const fit=e=>{e.style.height='40px';e.style.height=Math.min(120,Math.max(40,e.scrollHeight))+'px'};let flash=new Set;
 function newDraft(k){const old=draft,same=draftKey.startsWith(run+'{'),p=proj();draftKey=k;draft=structuredClone(D.plan);draft.test||=p?.test||'';draft.setup??=p?.setup||'';draft.review||=[];draft.checks||=[];
@@ -320,24 +421,23 @@ let barSig='';function bar(m){const p=proj(),on=D?.status==='running',ts=m?.task
    h('div',{className:'r',style:'grid-column:3'},on&&run&&h('button',{className:'round','aria-label':'중지',title:'중지',onclick:act(async()=>{await api('stop',{p:cur,run});await tick(true)})},ic('stop'))),h('i',{id:'prog',role:'progressbar','aria-label':'진행률'}))}
  $('#prog').style.width=pr+'%';$('#prog').setAttribute('aria-valuenow',Math.round(pr))}
 function blank(){const p=proj(),k='blank'+cur;if(nodes.has(k))return;nodes.clear();const put=x=>()=>{$('#msg').value=typed[key()]=x;grow();$('#msg').focus()};
- const el=h('div',{className:'empty'},p?[h('div',{className:'four'},CL.map(c=>av(c))),h('h2',{},p.name+'에서 뭘 할까?'),h('p',{},'Codex, Claude Code, agy, Grok이 네 구독으로 나눠서 일해. 계획부터 보여주고, 네가 실행을 누르기 전에는 코드를 고치지 않아.'),h('div',{className:'ex'},['로그인 API에 요청 횟수 제한 추가','테스트가 없는 파일을 찾아서 테스트 추가'].map(x=>h('button',{className:'pill',onclick:put(x)},x)))]
+ const el=h('div',{className:'empty'},p?[h('div',{className:'four'},CL.map(c=>av(c))),h('h2',{},p.name+'에서 뭘 할까?'),h('p',{},'평소처럼 물어보면 코드를 읽고 답해줘. 무언가 바꿔 달라고 하면 Codex, Claude Code, agy, Grok에게 나눠 맡길 계획을 보여주고, 네가 실행을 눌러야 코드가 바뀌어.'),h('div',{className:'ex'},['이 저장소 구조를 설명해줘','보안상 걱정되는 부분이 있어?','로그인 API에 요청 횟수 제한을 추가해줘'].map(x=>h('button',{className:'pill',onclick:put(x)},x)))]
   :[h('div',{className:'four'},CL.map(c=>av(c))),h('h2',{},'프로젝트부터 추가해'),h('p',{},'git 저장소 폴더를 고르면 거기서 대화를 시작할 수 있어.'),h('button',{className:'pill blue',onclick:openProject},'프로젝트 추가')]);
  nodes.set(k,{sig:'',el});arrow();$('#in').replaceChildren(el);bar()}
 
 /* ---------- 입력창 ---------- */
 function grow(){const m=$('#msg');m.style.height='40px';m.style.height=Math.min(160,Math.max(40,m.scrollHeight))+'px';ready()}
 const ready=()=>$('#send').disabled=!$('#msg').value.trim()||!!(run&&D?.thinking);
-function dock(){$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').placeholder={new:'할 일을 적어줘',planned:'바꿀 점을 말해줘. 예: 첫 작업은 Opus한테',running:'물어보거나 지시를 추가해'}[st]||'이어서 시키거나 물어봐';ready();
- const c=$('#chip'),v=run?to:'';c.hidden=!v;if(v&&c.dataset.v!==v){c.dataset.v=v;c.title='받는 모델 지우기';c.replaceChildren(av(v,1),CN[v])}}
+function dock(){$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').placeholder={new:'무엇이든 물어보거나 시켜줘',chat:'메시지 보내기',planned:'질문하거나 바꿀 점을 말해줘',running:'물어보거나 지시를 추가해'}[st]||'이어서 물어보거나 시켜줘';ready();
+ const c=$('#chip'),v=to;c.hidden=!v;if(v&&c.dataset.v!==v){c.dataset.v=v;c.title='받는 모델 지우기';c.replaceChildren(av(v,1),CN[v])}}
 function menu(on){const m=$('#menu');m.hidden=!on;$('#plus').setAttribute('aria-expanded',String(!!on));if(!on)return;const pick=v=>()=>{to=v;menu(false);dock();$('#msg').focus()};
- m.replaceChildren(...(run?[h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},av('claude',1),'자동 (Claude)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v]))]
-  :[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);crewSheet()}},h('span',{className:'av s test'},ic('link')),'내 구독 보기'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'))}
+ m.replaceChildren(h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},h('span',{className:'av s test'},ic('check')),'스웜 (알아서 지휘)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v])),...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'))}
 $('#dlg').onclick=e=>{const b=$('#dlg').getBoundingClientRect();if(e.target===$('#dlg')&&e.detail&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))$('#dlg').close()};
 $('#plus').onclick=()=>menu($('#menu').hidden);$('#chip').onclick=()=>{to='';dock()};
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#plus'))menu(false)});document.addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)});
 $('#msg').oninput=e=>{typed[key()]=e.target.value;grow()};
 $('#msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(!$('#send').disabled)$('#say').requestSubmit($('#send'))}};
-$('#say').onsubmit=act(async()=>{const m=$('#msg'),text=m.value.trim();if(!text||!cur)return;const k=key(),r=await api('chat',{p:cur,run,text,to:run?to:'',scout,plan:D?.status==='planned'||redo?draft:null,edit:redo});delete typed[k];m.value='';grow();stick=true;if(r.run){await load();go(cur,r.run)}else await tick(true)});
+$('#say').onsubmit=act(async()=>{const m=$('#msg'),text=m.value.trim();if(!text||!cur)return;const k=key(),r=await api('chat',{p:cur,run,text,to,scout,plan:D?.status==='planned'||redo?draft:null,edit:redo});delete typed[k];m.value='';grow();stick=true;if(r.run){await load();go(cur,r.run)}else await tick(true)});
 
 /* ---------- 새로고침 ---------- */
 async function load(){const r=await api('projects');const t={};P.forEach(p=>t[p.path]=p);P=r.projects;if(!proj()&&!solo){cur=P[0]?.path||null;run=proj()?.runs[0]?.id||null}}
@@ -347,7 +447,7 @@ let seq=0,first=true;async function tick(){const my=++seq;try{await load();if(my
   const l=D.chat.at(-1);if(!jumped.has(run)){jumped.add(run);D.chat.forEach(c=>c.run&&jumped.add(c.run+'>'))}else if(l?.run&&!jumped.has(l.run+'>')){jumped.add(l.run+'>');go(cur,l.run)}
  }catch(e){toast(e instanceof TypeError?'앱 서버가 꺼져 있어. 스웜을 다시 열어줘':e.message)}}
 $('#addp').append(ic('folder'));$('#newb').append(ic('plus'));$('#plus').append(ic('plus'));$('#send').append(ic('up'));$('#down').append(ic('down'));$('#find').prepend(ic('find'));
-$('#addp').onclick=openProject;$('#newb').onclick=()=>cur?go(cur,null):openProject();$('#link').onclick=crewSheet;$('#q').oninput=e=>{find=e.target.value;side()};
+$('#addp').onclick=openProject;$('#newb').onclick=()=>cur?go(cur,null):openProject();$('#link').onclick=usageSheet;$('#q').oninput=e=>{find=e.target.value;side()};
 setInterval(()=>document.querySelectorAll('[data-t0]').forEach(e=>e.textContent=dur(now()-e.dataset.t0)),1000);
 setTimeout(()=>checkPlug(),1200);check();icons('svcicons').catch(()=>{});icons().catch(e=>toast('앱 아이콘을 못 읽어서 글자로 보여줄게. '+e.message));tick();setInterval(()=>{if(!busy)tick()},DEMO?500:1500);
 </script>
