@@ -242,7 +242,7 @@ function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,ru
    hid?'':rs.map(r=>makeRow(p,r)),
    !hid&&!rs.length?h('button',{className:'row',onclick:()=>go(p.path,null)},h('i',{className:'sp'}),h('span',{className:'t'},h('small',{},'첫 대화 시작하기'))):'')}));
  P.forEach(p=>p.runs.forEach(r=>seen.add(p.path+r.id)));
- const need=P.filter(p=>p.runs.some(r=>r.id&&['planned','attention','error'].includes(r.status))).length;document.title=(solo&&proj()?proj().name+' ':need?`(${need}) `:'')+'스웜'+(DEMO?' 프로토타입':'')}
+ const need=P.filter(p=>p.runs.some(r=>r.id&&['planned','attention','error'].includes(r.status))).length;document.title=(solo&&proj()?proj().name+' ':need?`(${need}) `:'')+'Swarm'+(DEMO?' 프로토타입':'')}
 function projMenu(p){sheet(p.name,p.path,[h('div',{className:'end',style:'justify-content:flex-start;flex-wrap:wrap'},
   h('button',{className:'pill',onclick:()=>{$('#dlg').close();if(DEMO)return toast('실제 앱에서는 이 프로젝트만 새 창으로 열려');window.open('/#'+new URLSearchParams({t:T,p:p.path,solo:1}),'_blank','width=900,height=860')}},'새 창으로 열기'),
   h('button',{className:'pill',onclick:act(async()=>{$('#dlg').close();await api('remove',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true)})},'목록에서 빼기')),h('p',{style:'margin:12px 0 0'},'빼도 파일과 작업 기록은 그대로 남아.')])}
