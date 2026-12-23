@@ -66,10 +66,11 @@ def elevate(agent, cmd, write):
     if agent == "claude":
         drop("--permission-mode"); drop("--tools"); drop("--allowedTools", 0)
         c = [x for x in c if not x.startswith(("Bash(", "mcp__"))]
-        c[2:2] = ["--dangerously-skip-permissions"]
+        c.append("--dangerously-skip-permissions")      # 맨 뒤에: 앞쪽은 --model 값 같은 자리라 끼우면 안 됨
     elif agent == "codex":
         drop("--sandbox")
-        c[2:2] = ["--dangerously-bypass-approvals-and-sandbox"]
+        i = c.index("exec") + 1 if "exec" in c else len(c)
+        c[i:i] = ["--dangerously-bypass-approvals-and-sandbox"]
     elif agent == "agy":
         drop("--sandbox", 0)
         c += ["--dangerously-skip-permissions"]
