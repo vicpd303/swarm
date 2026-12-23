@@ -7,7 +7,7 @@
 스웜.app은 이 파일을 --app으로 실행한다. swarm.py와 같은 폴더에 둘 것. 이 컴퓨터(127.0.0.1)에서만 접속된다.
 화면을 닫거나 이 서버를 꺼도 돌고 있는 작업은 계속된다.
 """
-import argparse, base64, hashlib, hmac, html, json, os, plistlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, base64, hashlib, hmac, html, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -173,17 +173,89 @@ def round_of(r):
 
 
 SELFDEV = threading.Lock()
+UPLOADS = SUPPORT / "uploads"
+MAX_FILE = 20 * 1024 * 1024
+
+
+def safe_name(n):
+    n = re.sub(r"[\x00-\x1f/\\:]+", "_", str(n or "")).strip(" .")[:120]
+    return n or "file"
+
+
+def api_upload(q):
+    """붙여넣기, 끌어다 놓기, + 로 고른 파일. 보내기 전까지 임시 폴더에 둔다."""
+    try:
+        data = base64.b64decode(str(q.get("data", "")), validate=True)
+    except ValueError:
+        raise Bad("파일을 읽지 못함")
+    if not data:
+        raise Bad("빈 파일")
+    if len(data) > MAX_FILE:
+        raise Bad("파일 하나는 20MB까지")
+    key, name = secrets.token_hex(8), safe_name(q.get("name"))
+    d = UPLOADS / key
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(data)
+    for old in UPLOADS.iterdir():      # 하루 지난 임시 파일은 정리
+        try:
+            if old.is_dir() and time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old)
+        except OSError:
+            pass
+    return {"id": f"{key}/{name}", "name": name, "size": len(data), "type": str(q.get("type", ""))[:80]}
+
+
+def take_files(root, ids):
+    """올려둔 임시 파일을 대화 폴더로 옮긴다."""
+    out = []
+    dest = root / "files"
+    for i in (ids or [])[:20]:
+        m = re.fullmatch(r"([0-9a-f]{16})/([^/\\]+)", str(i))
+        src = UPLOADS / m[1] / m[2] if m else None
+        if not src or not src.is_file():
+            continue
+        dest.mkdir(exist_ok=True)
+        n, k = src.name, 1
+        while (dest / n).exists():
+            stem, dot, ext = src.name.rpartition(".")
+            n = f"{stem or src.name} ({k}){dot}{ext if stem else ''}"
+            k += 1
+        shutil.move(str(src), dest / n)
+        try:
+            src.parent.rmdir()
+        except OSError:
+            pass
+
+        out.append({"name": n, "path": str((dest / n).resolve()), "size": (dest / n).stat().st_size, "type": mimetypes.guess_type(n)[0] or ""})
+    return out
+
+
+def files_note(files):
+    return "" if not files else "\n\n[첨부 파일. 필요하면 이 경로에서 직접 열어봐]\n" + "\n".join(f"- {f['path']} ({f.get('type') or '파일'}, {max(1, f.get('size', 0) // 1024)}KB)" for f in files)
 
 
 def self_install(repo, root):
     """관리자 작업이 병합되면: 검사 -> 지금 앱 파일 백업 -> 새 파일 설치 -> 소스 저장소 앞으로 -> 다시 시작."""
     branch = f"swarm/{root.name}/integration"
     put_meta(root, install="doing")
+    head, merged = None, False
     try:
+        head = swarm.git(repo, "rev-parse", "HEAD").strip()
+        ahead = subprocess.run(["git", "merge-base", "--is-ancestor", head, branch], cwd=repo, capture_output=True).returncode == 0
+        src = branch
+        if not ahead:      # 작업 중에 소스가 앞서 나갔으면 합쳐서 설치(되돌리기 방지)
+            if swarm.git(repo, "status", "--porcelain", "--untracked-files=no").strip():
+                raise swarm.SwarmError("소스 저장소에 커밋 안 된 변경이 있어서 이 결과를 합치지 못함")
+            r = subprocess.run(["git", "-c", "user.name=Swarm", "-c", "user.email=swarm@localhost", "merge", "--no-ff", "--no-edit", "-q", branch],
+                               cwd=repo, capture_output=True, text=True)
+            if r.returncode:
+                subprocess.run(["git", "merge", "--abort"], cwd=repo, capture_output=True)
+                raise swarm.SwarmError("소스 저장소의 최신 변경과 충돌해서 합치지 못함:\n" + (r.stdout + r.stderr)[-800:])
+            src, merged = "HEAD", True
         files = {}
         for f in SELF:
             try:
-                files[f] = swarm.git(repo, "show", f"{branch}:{f}")
+                files[f] = swarm.git(repo, "show", f"{src}:{f}")
             except swarm.SwarmError:
                 pass
         if not all(f in files for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html")):
@@ -210,13 +282,17 @@ def self_install(repo, root):
             t = HERE / (f + ".new")
             t.write_text(files[f], encoding="utf-8")
             os.replace(t, HERE / f)
-        moved = ""
+        moved = " 소스 저장소의 최신 변경과 합쳐서 설치했어." if merged else ""
         try:      # 소스 저장소도 앞으로(작업 트리가 깨끗할 때만)
+            if merged:
+                raise StopIteration
             if not swarm.git(repo, "status", "--porcelain", "--untracked-files=no").strip():
                 swarm.git(repo, "merge", "--ff-only", "-q", branch)
                 moved = " 소스 저장소도 이 결과로 옮겼어."
             else:
                 moved = " 소스 저장소에 커밋 안 된 변경이 있어서 저장소는 그대로 뒀어."
+        except StopIteration:
+            pass
         except swarm.SwarmError:
             moved = " 소스 저장소는 다른 변경이 있어서 그대로 뒀어."
         put_meta(root, install="done", backup=stamp)
@@ -224,6 +300,8 @@ def self_install(repo, root):
         say(root, "bot", f"검사를 통과해서 앱에 설치했어: {', '.join(changed)}.{moved} 앱을 다시 시작할게.", by="claude", install=stamp)
         threading.Timer(1.5, restart).start()
     except Exception as e:
+        if merged and head:      # 합쳐 놓고 실패하면 원래대로
+            subprocess.run(["git", "reset", "--hard", "-q", head], cwd=repo, capture_output=True)
         put_meta(root, install="fail")
         admin_log(f"설치 실패 {root.name}: {e}")
         say(root, "bot", f"앱에 설치하지 못했어. 지금 앱은 그대로야.\n{e}"[:1800], bad=True)
@@ -1096,7 +1174,7 @@ def answer(repo, root, text, to, edit=False):
             plan = (root / "plan.json").read_text(encoding="utf-8")
         except OSError:
             plan = "(아직 없음)"
-        said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" for m in chat_log(root)[-20:] if m["who"] in ("me", "bot"))
+        said = "\n".join(f"{'사용자' if m['who'] == 'me' else '너'}: {m['text']}" + files_note(m.get("files")) for m in chat_log(root)[-20:] if m["who"] in ("me", "bot"))
         prompt = f"""너는 '스웜'이야. 사용자의 컴퓨터에 있는 Codex, Claude Code, Antigravity(agy), Grok Build를 각 구독으로 지휘하는 총괄 AI이고, 사용자와는 평범한 AI 채팅처럼 대화해. 이 저장소의 코드는 읽을 수 있지만 고치지는 마.
 kind는 기본이 answer야. 질문, 설명, 의견, 코드 검토나 분석, 방법 논의, 잡담은 모두 answer로 직접 답해.
 kind=change는 사용자가 이 저장소의 파일을 실제로 바꾸거나 만들라고 분명히 시켰을 때만 골라. 원하는 건지 애매하면 answer로 답하고 진행할지 물어봐.
@@ -1139,6 +1217,9 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
 
 def change(repo, root, reply, want, task, by):
     """상태는 답을 기다리는 사이 바뀔 수 있어 여기서 다시 확인한다."""
+    att = [f for m in chat_log(root)[-12:] if m.get("who") == "me" for f in m.get("files", [])]
+    if att and not all(f["path"] in want for f in att):
+        want += files_note(att)
     ev = events(root)
     st, base = status(root, ev), meta(root).get("base")
     ran = next((e for e in reversed(ev) if e["k"] == "phase" and e["name"] == "run"), None)
@@ -1155,11 +1236,11 @@ def change(repo, root, reply, want, task, by):
         return say(root, "bot", reply, by=by, did=f"{', '.join(to or left)}의 다음 호출부터 전달")
     if st == "chat":
         say(root, "bot", reply, by=by, did="계획을 세우고 바로 실행" if swarm.full() else "계획을 세우는 중")
-        put_meta(root, work=want, go=swarm.full(), **({"selfdev": True} if is_admin(root) else {}))
+        put_meta(root, work=want, go=swarm.full(), **({"selfdev": True, "install": ""} if is_admin(root) else {}))
         return spawn(repo, root.name, ["plan", " " + want + (ADMIN_NOTE if is_admin(root) else "")] + ([] if meta(root).get("scout", True) else ["--no-scout"]) + ([f"--base={base}"] if base else []))
     if st == "planned" or (not ran and (root / "plan.json").exists()):
         say(root, "bot", reply, by=by, did="계획 수정을 요청함")
-        put_meta(root, go=swarm.full())
+        put_meta(root, go=swarm.full(), **({"selfdev": True, "install": ""} if is_admin(root) else {}))
         return spawn(repo, root.name, ["plan", " " + (meta(root).get("work") or goal_of(root, ev)), f"--revise={want}"] + ([f"--base={base}"] if base else []))
     rid = new_id(repo)
     new = run_root(repo, rid)
@@ -1177,6 +1258,8 @@ def change(repo, root, reply, want, task, by):
 
 def api_chat(q):
     repo, text = project(q), str(q.get("text", "")).strip()[:8000]
+    if not text and q.get("files"):
+        text = "첨부한 파일을 봐줘"
     if not text:
         raise Bad("내용을 입력할 것")
     new = not q.get("run")
@@ -1200,7 +1283,9 @@ def api_chat(q):
         if q.get("plan") and (edit or status(root, events(root)) == "planned"):      # 화면에서 고치던 계획을 잃지 않게 먼저 저장
             swarm.validate(json.loads(json.dumps(q["plan"])))
             put_plan(root, q["plan"])
-        say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "")
+        files = take_files(root, q.get("files"))
+        say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}))
+        text += files_note(files)
     except BaseException:
         CHATTING.discard(str(root))
         raise
@@ -1291,7 +1376,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 
@@ -1328,6 +1413,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/file":      # 첨부 미리보기. <img>는 머리글을 못 보내서 주소의 토큰으로 확인
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if self.headers.get("Host") not in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}") or not hmac.compare_digest(q.get("t", ""), TOKEN):
+                return self.reply(403, {"error": "허용되지 않음"})
+            try:
+                root = run_root(project(q), q.get("run"))
+                f = (root / "files" / safe_name(q.get("name"))).resolve()
+                assert (root / "files").resolve() in f.parents and f.is_file()
+            except (Bad, AssertionError, OSError):
+                return self.reply(404, {"error": "없음"})
+
+            return self.reply(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
         if u.path == "/":
             return self.reply(200, (HERE / "swarm_ui.html").read_bytes(), "text/html")
         if u.path == "/oauth/callback" and self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
@@ -1339,7 +1436,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            q = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2_000_000)) or b"{}")
+            n = int(self.headers.get("Content-Length", 0))
+            if n > (30_000_000 if urlparse(self.path).path == "/api/upload" else 2_000_000):
+                return self.reply(413, {"error": "파일이 너무 큼. 하나에 20MB까지"})
+            q = json.loads(self.rfile.read(n) or b"{}")
             assert isinstance(q, dict)
         except (ValueError, AssertionError):
             return self.reply(400, {"error": "잘못된 요청"})

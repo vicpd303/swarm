@@ -496,7 +496,11 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
             cmd = elevate(agent, cmd, write)
         rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
         if cmd is not safe and rc and re.search(r"unexpected argument|unrecognized|unknown (option|flag|argument)|invalid (option|flag)", err, re.I):
-            print(f"  [권한] {agent}가 모든 권한 옵션을 모름. 기본 권한으로 다시", flush=True)
+            print(f"  [권한] {agent}가 모든 권한 옵션을 모름. 기본 권한으로 다시: {err.strip()[-300:]}", flush=True)
+            try:
+                log.with_suffix(".full-denied.txt").write_text(" ".join(cmd[:12]) + "\n\n" + err[-4000:], encoding="utf-8")
+            except OSError:
+                pass
             cmd = safe      # 오래된 CLI: 모든 권한 옵션 없이 다시
             rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
         if agent == "codex" and rc and re.search(r"unexpected argument|unrecognized|unknown (option|flag)", err, re.I):
