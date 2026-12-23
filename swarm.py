@@ -437,6 +437,10 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
         cmd += ["-"]
         stdin = prompt
     elif agent == "agy":
+        # 헤드리스 agy는 셸 명령 권한을 물을 수 없어서 자동 거부되고, 그러면 빈 답이나 빈 변경을 낸다
+        prompt = ("주의: 이 환경에서는 셸 명령을 실행할 수 없어(자동 거부됨). "
+                  + ("파일 읽기와 편집 도구만으로 끝까지 고쳐. 검사는 스웜이 따로 돌려." if write else "파일 읽기와 아래 내용만으로 답해.")
+                  + "\n\n" + prompt)
         cmd = ["agy", "-p", prompt, "--output-format", "json", "--sandbox",
                "--mode", "accept-edits" if write else "plan",
                "--print-timeout", f"{TIMEOUT // 60}m"]
@@ -574,7 +578,11 @@ def review_tiers(authors, first=()):
         got = [[e for e in tier if vendor(e) not in ban] for tier in [list(first), *tiers("review")]]
         got = [t for t in got if t]
         if got:
-            return got
+            data = quota._read()
+            out = lambda e: data.get(vendor(e), {}).get("blocked", 0) > time.time()      # 한도에 걸린 구독
+            live = [[e for e in t if not out(e)] for t in got]
+            live = [t for t in live if t]
+            return live or got      # 모두 막혔으면 그래도 시도
     raise SwarmError("작성자를 뺀 리뷰어가 없음")
 
 

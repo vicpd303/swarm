@@ -200,7 +200,16 @@ def after_call(vendor, rc, out, err):
         v["calls"] = [c for c in v["calls"] if now - c < WEEK][-2000:] + [round(now)]
         if rc and LIMIT_WORDS.search((err + out)[-4000:]):
             m = re.search(r"(?:reset|try again|retry)[^0-9]{0,40}(\d+)\s*(h|hour|시간|m|min|분)", err + out, re.I)
-            wait = int(m[1]) * (3600 if m[2][0] in "h시" else 60) if m else 3600
+            at = re.search(r"(?:try again|reset\w*)\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*([AP]M)?", err + out, re.I)
+            if m:
+                wait = int(m[1]) * (3600 if m[2][0] in "h시" else 60)
+            elif at:      # "try again at 10:52 AM" 같은 시각(이 컴퓨터 시간대)
+                hh = int(at[1]) % 12 + (12 if (at[3] or "").upper() == "PM" else 0) if at[3] else int(at[1])
+                lt = time.localtime(now)
+                t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, int(at[2]), 0, 0, 0, -1))
+                wait = t - now if t > now else t + 86400 - now
+            else:
+                wait = 3600
             v["blocked"] = now + wait
 
 

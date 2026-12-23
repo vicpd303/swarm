@@ -152,10 +152,14 @@ def list_runs(repo):
         return []
     res = []
     found = [x for x in d.iterdir() if (x / "events.jsonl").exists() or (x / "meta.json").exists()]
-    for r in sorted(found, key=lambda x: (x / "meta.json" if (x / "meta.json").exists() else x / "events.jsonl").stat().st_mtime,
-                    reverse=True)[:30]:
-        ev = events(r)
-        res.append({"id": r.name, "goal": goal_of(r, ev), "status": status(r, ev)})
+    found = sorted(found, key=lambda x: (x / "meta.json" if (x / "meta.json").exists() else x / "events.jsonl").stat().st_mtime,
+                   reverse=True)
+    metas = {r: meta(r) for r in found}
+    found.sort(key=lambda r: not metas[r].get("pinned"))      # 고정 항목을 앞으로(안정 정렬이라 시각 순서 유지)
+    for r in found[:30]:
+        ev, m = events(r), metas[r]
+        res.append({"id": r.name, "goal": goal_of(r, ev), "status": status(r, ev),
+                    "title": m.get("title") or None, "pinned": bool(m.get("pinned"))})
     return res
 
 
@@ -236,6 +240,9 @@ def detect(repo):
             test, setup, why = got
             cd = f"cd {shlex.quote(d.rstrip('/'))} && " if d else ""
             return cd + test, cd + setup if setup else "", (d if d else "") + why
+    py = sorted(f for f in files if f.endswith(".py") and "/" not in f)
+    if py:      # 테스트는 없지만 파이썬 파일이 있으면 최소한 문법 검사
+        return "python3 -m py_compile " + " ".join(shlex.quote(f) for f in py), "", "테스트가 없어서 파이썬 문법 검사로 확인"
     return "true", "", "테스트를 못 찾아서 리뷰로만 확인해"
 
 
@@ -322,7 +329,7 @@ def api_run(q):
             e.pop("out", None)
         if e["k"] == "test":
             e.pop("out", None)
-    return {"id": root.name, "goal": goal_of(root, ev), "status": status(root, ev), "events": ev, "plan": plan,
+    return {"id": root.name, "goal": goal_of(root, ev), "title": meta(root).get("title") or None, "status": status(root, ev), "events": ev, "plan": plan,
             "owners": [*swarm.BUILD, *(e for e in swarm.ENGINES if e not in swarm.BUILD)], "chat": chat_log(root), "thinking": str(root) in CHATTING, "console": tail(root / "console.log", 8000), "now": time.time()}
 
 
@@ -980,6 +987,62 @@ def api_stop(q):
     return {}
 
 
+def api_rename(q):
+    root = run_root(project(q), q.get("run"))
+    if not root.is_dir():
+        raise Bad("없는 작업")
+    title = str(q.get("title", "")).strip()
+    if not title:
+        raise Bad("이름이 비어 있음")
+    title = title[:200]
+    put_meta(root, title=title)
+    return {"title": title}
+
+
+def api_pin(q):
+    root = run_root(project(q), q.get("run"))
+    if not root.is_dir():
+        raise Bad("없는 작업")
+    pinned = bool(q.get("pinned"))
+    put_meta(root, pinned=pinned)
+    return {"pinned": pinned}
+
+
+def api_delete(q):
+    repo = project(q)
+    root = run_root(repo, q.get("run"))
+    if not root.is_dir():
+        raise Bad("없는 작업")
+    if alive(root) or str(root) in CHATTING:
+        raise Bad("실행 중인 작업은 지울 수 없음")
+    real = root.resolve()
+    if runs_dir(repo).resolve() not in real.parents:
+        raise Bad("잘못된 작업 경로")
+    wt = real / "wt"
+    if wt.is_dir():
+        for d in wt.iterdir():
+            if d.is_dir():
+                try:
+                    swarm.git(repo, "worktree", "remove", "--force", str(d), check=False)
+                except Exception:
+                    pass
+    try:
+        swarm.git(repo, "worktree", "prune", check=False)
+    except Exception:
+        pass
+    try:
+        refs = swarm.git(repo, "for-each-ref", "--format=%(refname:short)", f"refs/heads/swarm/{root.name}/").split()
+    except Exception:
+        refs = []
+    for b in refs:
+        try:
+            swarm.git(repo, "branch", "-D", b, check=False)
+        except Exception:
+            pass
+    shutil.rmtree(real)
+    return {"deleted": root.name}
+
+
 def api_quit(q):
     if CHATTING:
         raise Bad("답하는 중")
@@ -989,7 +1052,8 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit}
+POST = {"order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+        "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 
 class Handler(BaseHTTPRequestHandler):
