@@ -33,9 +33,13 @@ class Bad(Exception):
 # ---------- 프로젝트 목록 ----------
 def load():
     try:
-        return json.loads(CONF.read_text(encoding="utf-8"))
+        c = json.loads(CONF.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"projects": {}}
+        c = {}
+    c = c if isinstance(c, dict) else {}
+    if not isinstance(c.get("projects"), dict):
+        c["projects"] = {}
+    return c
 
 
 def save(c):
@@ -509,7 +513,7 @@ def api_usage(q):
         why = {e: w for e, _, w in quota.order(flat, swarm.vendor, data) if w}
         roles.append({"role": r, "name": ROLE_NAME[r], "base": base, "now": eff, "why": why, "moved": eff_flat != flat,
                       "custom": r in swarm.setting()[0]})
-    return {"usage": snap, "roles": roles, "auto": swarm.setting()[1], "engines": {k: v[0] for k, v in swarm.ENGINES.items()}, "now": time.time()}
+    return {"usage": snap, "roles": roles, "auto": swarm.setting()[1], "full": swarm.full(), "engines": {k: v[0] for k, v in swarm.ENGINES.items()}, "now": time.time()}
 
 
 def api_order(q):
@@ -518,6 +522,8 @@ def api_order(q):
         o = c.setdefault("order", {})
         if "auto" in q:
             c["auto"] = bool(q["auto"])
+        if "full" in q:
+            c["full"] = bool(q["full"])
         r = q.get("role")
         if r:
             if r not in ROLE_NAME:
@@ -693,13 +699,24 @@ def say_with(root, r, by, **kw):
         kw["did"] = "; ".join(filter(None, [kw.get("did"), f"제안 {len(bad)}개는 쓸 수 없어서 뺐어: {bad[0]}"]))
     if acts:
         kw["actions"] = acts
-    return say(root, "bot", r["reply"], by=by, **kw)
+    m = say(root, "bot", r["reply"], by=by, **kw)
+    if acts and swarm.full():      # 모든 권한 위임: 제안을 바로 실행
+        repo = root.parent.parent / root.parent.name[:-len("-swarm")]
+        for a in acts:
+            try:
+                do_act(repo, root, a["id"], True)
+            except Bad:
+                pass
+    return m
 
 
 def api_act(q):
     """화면에서 누른 제안 하나를 실행하거나 접는다. 실행할 내용은 화면이 아니라 저장된 제안에서 읽는다."""
     repo = project(q)
-    root, aid = run_root(repo, q.get("run")), str(q.get("id"))
+    return do_act(repo, run_root(repo, q.get("run")), str(q.get("id")), q.get("ok"))
+
+
+def do_act(repo, root, aid, yes):
     log = chat_log(root)
     act = next((a for m in log if m.get("who") == "bot" for a in m.get("actions") or [] if a["id"] == aid), None)
     if not act:
@@ -709,7 +726,7 @@ def api_act(q):
             raise Bad("이미 처리했어")
         ACTING.add(aid)
     try:
-        if not q.get("ok"):
+        if not yes:
             say(root, "act", "안 하기로 함", ref=aid, st="no")
             return {}
         try:
@@ -934,18 +951,19 @@ def change(repo, root, reply, want, task, by):
             f.write(json.dumps({"task": to[0] if to else "", "text": want}, ensure_ascii=False) + "\n")
         return say(root, "bot", reply, by=by, did=f"{', '.join(to or left)}의 다음 호출부터 전달")
     if st == "chat":
-        say(root, "bot", reply, by=by, did="계획을 세우는 중")
-        put_meta(root, work=want)
+        say(root, "bot", reply, by=by, did="계획을 세우고 바로 실행" if swarm.full() else "계획을 세우는 중")
+        put_meta(root, work=want, go=swarm.full())
         return spawn(repo, root.name, ["plan", " " + want] + ([] if meta(root).get("scout", True) else ["--no-scout"]) + ([f"--base={base}"] if base else []))
     if st == "planned" or (not ran and (root / "plan.json").exists()):
         say(root, "bot", reply, by=by, did="계획 수정을 요청함")
+        put_meta(root, go=swarm.full())
         return spawn(repo, root.name, ["plan", " " + (meta(root).get("work") or goal_of(root, ev)), f"--revise={want}"] + ([f"--base={base}"] if base else []))
     rid = new_id(repo)
     new = run_root(repo, rid)
     mine = f"swarm/{root.name}/integration"
     has = any(e["k"] == "task" and e["stage"] == "merged" for e in ev)
     base = mine if has else base
-    put_meta(new, goal=want, **({"base": base} if base else {}))
+    put_meta(new, goal=want, go=swarm.full(), **({"base": base} if base else {}))
     say(new, "bot", reply, by=by, did="이전 결과 위에서 이어감" if has else "")
     say(root, "bot", reply, by=by, did="이어서 할 작업을 만듦", run=rid)
     spawn(repo, rid, ["plan", " " + want] + ([f"--base={base}"] if base else []))
@@ -1134,6 +1152,38 @@ def idle_exit(srv):
             return srv.shutdown()
 
 
+def autogo():
+    """모든 권한 위임일 때 계획이 나오면 누르지 않아도 바로 실행한다."""
+    while True:
+        time.sleep(3)
+        try:
+            projs = load().get("projects", {})
+        except Exception:
+            continue
+        for p, conf in list(projs.items()):
+            d = runs_dir(Path(p))
+            if not d.is_dir():
+                continue
+            for root in d.iterdir():
+                try:
+                    m = meta(root)
+                    if not m.get("go") or alive(root) or status(root, events(root)) != "planned":
+                        continue
+                    put_meta(root, go=False)
+                    if not swarm.full():
+                        continue
+                    plan = json.loads((root / "plan.json").read_text(encoding="utf-8"))
+                    g = guess(Path(p))
+                    test = plan.get("test") or conf.get("test") or g[0] or "true"
+                    setup = plan.get("setup", conf.get("setup", g[1])) or ""
+                    api_start({"p": p, "run": root.name, "plan": plan, "test": test, "setup": setup})
+                except Exception as e:
+                    try:
+                        say(root, "bot", f"자동 실행을 못 했어. 실행을 눌러줘. {e}"[:400], bad=True)
+                    except OSError:
+                        pass
+
+
 def main():
     ap = argparse.ArgumentParser(description="스웜 진행 화면")
     ap.add_argument("paths", nargs="*")
@@ -1175,6 +1225,7 @@ def main():
     print(f"열기: {url}\n끄기: Ctrl+C (돌고 있는 작업은 계속됨)", flush=True)
     if not a.no_open:
         show(url, a.app)
+    threading.Thread(target=autogo, daemon=True).start()
     if a.app:
         threading.Thread(target=idle_exit, args=(srv,), daemon=True).start()
     try:

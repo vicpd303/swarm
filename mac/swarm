@@ -4,7 +4,7 @@ RES="${0:A:h:h}/Resources"
 LOG="$HOME/Library/Logs/swarm.log"
 mkdir -p "${LOG:h}"
 if ! /bin/zsh -lic 'python3 -c "import sys; sys.exit(sys.version_info < (3, 9))" && git --version' >"$LOG" 2>&1 </dev/null; then
-  /usr/bin/osascript -e 'display alert "스웜을 열 수 없음" message "Python 3.9 이상과 git이 필요해. 터미널에서 xcode-select --install 을 실행한 뒤 다시 열어줘."'
+  /usr/bin/osascript -e 'display alert "Swarm을 열 수 없음" message "Python 3.9 이상과 git이 필요해. 터미널에서 xcode-select --install 을 실행한 뒤 다시 열어줘."'
   exit 1
 fi
 cd "$HOME"

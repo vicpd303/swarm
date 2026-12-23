@@ -14,7 +14,7 @@ Claude Code, Codex, Antigravity(agy), Grok Build를 이미 쓰는 구독으로 �
 ./build.sh install
 ```
 
-`/Applications/스웜.app`을 열면 된다. CLI 로그인은 왼쪽 위 "구독"에서 확인한다.
+`/Applications/Swarm.app`을 열면 된다. CLI 로그인은 왼쪽 위 "구독"에서 확인한다.
 
 앱 없이 실행하기:
 
