@@ -120,7 +120,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 @media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
 /* 관리자 */
-.adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .sec:has(>.nm.on),.adm .sec:has(>.nm:active){background:var(--hi)}.adm .sec:has(>.nm.on)>button:not(.nm):hover{background:var(--card)}
+.adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .nm.row.admin.on>svg:first-child,.adm .nm.row.admin:active>svg:first-child{color:var(--accent)}
 .adm .nm.row.admin,.adm .nm.row.admin:hover,.adm .nm.row.admin:active,.adm .nm.row.admin.on{background:none}
 #list .row+.row,.adm .sec+.row{margin-top:4px}.adm .nm{min-width:0}.adm .t{min-width:0;overflow:hidden}
 .sec~.row{margin-left:24px;width:calc(100% - 24px)}
