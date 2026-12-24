@@ -22,6 +22,7 @@ LIVE = Path.home() / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소.
 BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py"))).hexdigest()[:12]
 SEEN = [time.time()]
 CHATTING = set()
+CANCELLED, CHAT_PROC = set(), {}      # 대화별 중단 표시와 지금 답하는 자식 프로세스. LOCK 아래에서만 바꾼다
 TOKEN, LOCK, CHILDREN = os.environ.pop("SWARM_TOKEN", "") or secrets.token_urlsafe(24), threading.RLock(), {}
 RESTARTED = os.environ.pop("SWARM_RESTART", "") == "1"
 SELF = ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py", "selfcheck.py")      # 앱에 들어가는 파일
@@ -1305,6 +1306,64 @@ EDIT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ki
     "review": {"type": "array", "items": {"type": "string"}}, "checks": {"type": "array", "items": {"type": "string"}}}}
 
 
+class Cancelled(Exception):
+    pass
+
+
+def _term(p):
+    try:
+        os.killpg(p.pid, signal.SIGTERM)      # sh가 새 세션으로 띄우므로 pgid == pid
+    except (OSError, AttributeError):
+        pass
+
+
+def chat_track(root):
+    """swarm.sh의 track 콜백. 이미 중단된 대화면 등록하자마자 멈춘다."""
+    k = str(root)
+
+    def track(p):
+        with LOCK:
+            if p is None:
+                CHAT_PROC.pop(k, None)
+                return
+            CHAT_PROC[k] = p
+            dead = k in CANCELLED
+        if dead:
+            _term(p)
+    return track
+
+
+def cancel_chat(root):
+    """답하는 중이면 중단 표시를 세우고 자식 프로세스 그룹을 멈춘다. 답하는 중이 아니면 False."""
+    k = str(root)
+    with LOCK:
+        if k not in CHATTING:
+            return False
+        CANCELLED.add(k)
+        p = CHAT_PROC.get(k)
+    if p is not None:
+        _term(p)
+    return True
+
+
+def cancelled(root):
+    with LOCK:
+        return str(root) in CANCELLED
+
+
+def chat_call(root, *a):
+    """swarm.call을 중단 가능하게 부른다. 돌아온 뒤 중단됐으면 결과나 오류 대신 Cancelled."""
+    try:
+        r = swarm.call(*a, track=chat_track(root))
+    except BaseException:
+        if cancelled(root):
+            raise Cancelled()
+        raise
+    if cancelled(root):
+        raise Cancelled()
+    return r
+
+
 def edit_plan(repo, root, text, to):
     """실행 전 계획을 말로 고친다. 모델이 고친 전체를 돌려주면 검사한 뒤 바로 바꾼다. 실행은 사용자가 누를 때만 된다."""
     old = json.loads((root / "plan.json").read_text(encoding="utf-8"))
@@ -1331,7 +1390,7 @@ def edit_plan(repo, root, text, to):
     for e in engines_for(to):
         try:
             (root / "logs").mkdir(exist_ok=True)
-            new = swarm.call(e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
+            new = chat_call(root, e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
             assert isinstance(new, dict) and new.get("kind") in ("answer", "edit") and isinstance(new.get("reply"), str), "형식 오류"
             by = swarm.ENGINES[e][0]
             if new["kind"] == "answer":
@@ -1344,6 +1403,8 @@ def edit_plan(repo, root, text, to):
     else:
         return say(root, "bot", f"고치지 못해서 계획을 그대로 뒀어. {err}", bad=True)
     with LOCK:
+        if str(root) in CANCELLED:
+            raise Cancelled()
         if alive(root):
             return say(root, "bot", "그사이 실행이 시작돼서 바꾸지 못했어. 지금 말하면 실행 중인 작업에 전달할게.", bad=True)
         put_plan(root, out)
@@ -1409,7 +1470,7 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
             by = swarm.ENGINES[e][0]
             try:
                 (root / "logs").mkdir(exist_ok=True)
-                r = swarm.call(e, prompt, cwd, root / "logs" / f"chat-{int(time.time() * 1000)}-{e}.log", False, CHAT_SCHEMA, True)
+                r = chat_call(root, e, prompt, cwd, root / "logs" / f"chat-{int(time.time() * 1000)}-{e}.log", False, CHAT_SCHEMA, True)
                 assert isinstance(r, dict) and r.get("kind") in ("answer", "change") and isinstance(r.get("reply"), str)
                 break
             except (swarm.SwarmError, AssertionError) as x:
@@ -1424,10 +1485,18 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
                 r = {**r, "agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}}
             return say_with(root, r, by)
         change(repo, root, r["reply"], want, str(r.get("task") or ""), by)
+    except Cancelled:
+        say(root, "bot", "중단됨")
     except Exception as x:
-        say(root, "bot", f"처리하지 못했어. {x}", bad=True)
+        if cancelled(root):
+            say(root, "bot", "중단됨")
+        else:
+            say(root, "bot", f"처리하지 못했어. {x}", bad=True)
     finally:
-        CHATTING.discard(str(root))
+        with LOCK:      # 표시를 CHATTING보다 먼저(같은 잠금 안에서) 지워 새 답이 옛 표시를 보지 않게
+            CANCELLED.discard(str(root))
+            CHAT_PROC.pop(str(root), None)
+            CHATTING.discard(str(root))
 
 
 def change(repo, root, reply, want, task, by):
@@ -1485,6 +1554,13 @@ def api_chat(q):
     root = run_root(repo, q["run"])
     if not root.is_dir():
         raise Bad("없는 작업")
+    if q.get("interrupt") and cancel_chat(root):      # 앞의 답을 멈추고 빠지길 잠깐 기다린다(잠금 없이)
+        end = time.time() + 5
+        while time.time() < end:
+            with LOCK:
+                if str(root) not in CHATTING:
+                    break
+            time.sleep(0.05)
     with LOCK:
         if str(root) in CHATTING:
             raise Bad("앞의 말에 답하는 중")
@@ -1511,6 +1587,13 @@ def api_stop(q):
     if alive(root):
         os.kill(int((root / "run.pid").read_text()), signal.SIGTERM)
     return {}
+
+
+def api_chat_cancel(q):
+    root = run_root(project(q), q.get("run"))
+    if not root.is_dir():
+        raise Bad("없는 작업")
+    return {"cancelled": cancel_chat(root)}
 
 
 def api_rename(q):
@@ -1589,7 +1672,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "mcp_add": api_mcp_add, "mcp_remove": api_mcp_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "mcp_add": api_mcp_add, "mcp_remove": api_mcp_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "chat_cancel": api_chat_cancel, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 

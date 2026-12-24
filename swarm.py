@@ -169,12 +169,35 @@ def stop_all(signum, frame):
     os._exit(130)
 
 
-def sh(cmd, cwd, stdin=None, timeout=TIMEOUT, env=None, shell=False, live=None):
-    """(exit code, stdout, stderr). 시간 초과 시 자식 프로세스까지 종료. live 파일에는 출력을 실시간으로 쓴다."""
+def _track(track, p, on):
+    """sh의 track 인자: 콜백이면 track(Popen) / track(None), dict면 track["proc"]에 넣고 뺀다."""
+    if track is None:
+        return
+    if callable(track):
+        track(p if on else None)
+    elif on:
+        track["proc"] = p
+    elif track.get("proc") is p:
+        track.pop("proc", None)
+
+
+def sh(cmd, cwd, stdin=None, timeout=TIMEOUT, env=None, shell=False, live=None, track=None):
+    """(exit code, stdout, stderr). 시간 초과 시 자식 프로세스까지 종료. live 파일에는 출력을 실시간으로 쓴다.
+    track: 실행 중인 Popen을 밖에서 멈출 수 있게 알려줄 곳(콜백 또는 dict). 끝나면 해제한다."""
     p = subprocess.Popen(cmd, cwd=str(cwd), shell=shell, env=env, text=True, encoding="utf-8", errors="replace",
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, start_new_session=True)
     PROCS.add(p)
+    try:
+        _track(track, p, True)
+    except BaseException:
+        PROCS.discard(p)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.wait()
+        raise
     bufs, lf, lk = ([], []), open(live, "w", encoding="utf-8") if live else None, threading.Lock()
 
     def pump(src, buf):
@@ -210,6 +233,7 @@ def sh(cmd, cwd, stdin=None, timeout=TIMEOUT, env=None, shell=False, live=None):
         return 124, "".join(bufs[0]), "".join(bufs[1]) + "\n[swarm] timeout"
     finally:
         PROCS.discard(p)
+        _track(track, p, False)
         if lf:
             with lk:
                 lf.close()
@@ -417,14 +441,14 @@ def ask(engine, prompt, cwd, log, write=False, schema=None, links=False):
     return out
 
 
-def call(engine, prompt, cwd, log, write, schema, links=False):
+def call(engine, prompt, cwd, log, write, schema, links=False, track=None):
     if links and ENGINES[engine][0] == "claude" and accounts.connected():
         with accounts.for_claude() as acc:
-            return _call(engine, prompt, cwd, log, write, schema, links, acc)
-    return _call(engine, prompt, cwd, log, write, schema, links, (None, [], [], {}))
+            return _call(engine, prompt, cwd, log, write, schema, links, acc, track)
+    return _call(engine, prompt, cwd, log, write, schema, links, (None, [], [], {}), track)
 
 
-def _call(engine, prompt, cwd, log, write, schema, links, acc):
+def _call(engine, prompt, cwd, log, write, schema, links, acc, track=None):
     agent, model = ENGINES[engine]
     if not shutil.which(agent):
         raise SwarmError(f"{agent} 설치 안 됨")
@@ -495,7 +519,7 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
         safe = cmd
         if full():
             cmd = elevate(agent, cmd, write)
-        rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+        rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"), track=track)
         if cmd is not safe and rc and re.search(r"unexpected argument|unrecognized|unknown (option|flag|argument)|invalid (option|flag)", err, re.I):
             print(f"  [권한] {agent}가 모든 권한 옵션을 모름. 기본 권한으로 다시: {err.strip()[-300:]}", flush=True)
             try:
@@ -503,12 +527,12 @@ def _call(engine, prompt, cwd, log, write, schema, links, acc):
             except OSError:
                 pass
             cmd = safe      # 오래된 CLI: 모든 권한 옵션 없이 다시
-            rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+            rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"), track=track)
         if agent == "codex" and rc and re.search(r"unexpected argument|unrecognized|unknown (option|flag)", err, re.I):
             cmd = [c for c in cmd if c != "--json"]        # 오래된 Codex: 새 옵션 없이 다시
             if "-o" in cmd:
                 i = cmd.index("-o"); del cmd[i:i + 2]
-            rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"))
+            rc, out, err = sh(cmd, cwd, stdin, env=clean_env(), live=log.with_suffix(".live"), track=track)
     try:
         quota.after_call(agent, rc, out, err)
     except OSError:
