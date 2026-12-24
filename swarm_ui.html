@@ -99,22 +99,16 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--hi);border
 .svc{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.svc .t{flex:1}.svc b{display:block;font-weight:600;line-height:20px}.via{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;line-height:18px;color:var(--dim)}.via .av{width:20px;height:20px;font-size:10px;border-radius:6px}#svcs,#setupAccounts{max-height:min(440px,52vh);overflow:auto;border-bottom:1px solid var(--line);margin-right:-8px;padding-right:8px}
 /* 사용량 */
 dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
-#tanks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 20px}
-.tank{background:var(--side);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}.tank.low{border-color:#5a2a26}
-.glass{position:relative;height:132px;border-radius:12px 12px 18px 18px;background:var(--bg);border:1px solid var(--border);overflow:hidden;margin-bottom:8px}
-.liquid{position:absolute;left:0;right:0;bottom:0;height:calc(var(--lv)*100%);background:linear-gradient(to top,color-mix(in srgb,var(--c) 70%,#000),color-mix(in srgb,var(--c) 92%,#fff 8%));transition:height 1.2s var(--e)}
-.wave{position:absolute;left:0;top:-9px;width:200%;height:10px;stroke:none;fill:color-mix(in srgb,var(--c) 92%,#fff 8%);animation:wave var(--speed) linear infinite}
-.boiling .wave{top:-11px;height:12px}
-@keyframes wave{to{transform:translateX(-50%)}}
-.bubs{position:absolute;inset:0;overflow:hidden}
-.bub{position:absolute;left:var(--x);bottom:-10px;width:var(--s);height:var(--s);border-radius:50%;border:1.5px solid #ffffffb0;background:#ffffff22;animation:rise var(--speed) var(--d) infinite ease-in;opacity:0}
-@keyframes rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:.9}60%{transform:translate(4px,calc(var(--lv)*-70px))}100%{transform:translate(-3px,calc(var(--lv)*-132px - 4px)) scale(1.15);opacity:0}}
+#tanks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:8px 0 8px;--bar-ok:#5aa33a;--bar-warn:#e8b130;--bar-bad:#c9403f}
+.tank{background:var(--side);border:1px solid var(--line);border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}.tank.low{border-color:#5a2a26}
 .urf{display:flex;gap:12px;align-items:center;margin:-4px 0 4px}.rf{display:inline-flex;gap:8px;align-items:center}.rf svg{width:16px;height:16px;transition:transform .2s}.rf.on svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-.boiling .liquid{animation:jitter .35s infinite alternate}@keyframes jitter{to{transform:translateY(-1.5px)}}
-.unknown{background:repeating-linear-gradient(135deg,var(--bg) 0 8px,var(--side) 8px 16px)}
-.lvl{position:absolute;inset:0;display:grid;place-content:center;text-align:center;text-shadow:0 1px 6px #000}.lvl b{font-size:28px;line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}.lvl small{color:#e8e8ee}
-.tn{display:flex;gap:8px;align-items:center}.plan2{margin-top:-4px}
-.wr{display:grid;grid-template-columns:auto 1fr;gap:0 8px;font-size:13px;line-height:18px}.wr span{color:var(--dim)}.wr b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.wr small{grid-column:1/-1;font-size:12px}
+.tn{display:flex;gap:8px;align-items:center}.tn b{font-weight:700}.plan2{margin-top:-4px}
+.wb{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:4px 12px;align-items:center;font-size:13px;line-height:18px;min-width:0}.wb>span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wb>b{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wb.g{--wc:var(--bar-ok)}.wb.y{--wc:var(--bar-warn)}.wb.r{--wc:var(--bar-bad)}
+.wt{position:relative;height:10px;min-width:0;border-radius:999px;background:#3a3a40}.wf{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--wc);transition:width var(--m) var(--e)}.wk{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:#fff}
+.ws{grid-column:2;display:flex;gap:8px;justify-content:space-between;align-items:baseline;min-width:0;font-size:12px;line-height:16px}.ws>span{color:var(--wc);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ws>small{color:var(--dim);flex:none;white-space:nowrap}
+.wnum{display:flex;gap:8px;align-items:baseline;font-size:13px;line-height:18px;color:var(--dim)}.wnum b{color:var(--ink);font-size:20px;line-height:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.ulg{display:block;color:var(--dim);font-size:12px;line-height:16px;margin:0 0 20px}
 .ch{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:4px 0 8px}.ch b{font-size:16px}
 #chart{background:var(--side);border:1px solid var(--line);border-radius:16px;padding:12px 16px 16px;margin-bottom:20px}#chart svg{width:100%;height:auto;display:block}
 #chart .grid{stroke:var(--border);stroke-width:1}#chart .ax{fill:var(--dim);stroke:none;font-size:11px;font-weight:400;font-family:inherit}#chart .nowl{stroke:var(--hi);stroke-dasharray:2 4}
@@ -127,8 +121,8 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.chip{display:inline-flex;gap:8px;align-items:center;padding:4px 12px 4px 4px;border-radius:10px;background:var(--hi);font-size:13px;line-height:18px}.chip.dim{opacity:.6}.chip small{color:var(--warn)}.arr{color:var(--dim)}.tier{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:12px;background:var(--bg);border-radius:12px;padding:8px 12px}.eri{display:flex;gap:12px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
-@media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,.wave,.bub,.past,.proj,.dot,.boiling .liquid,#prog::after{animation:none!important}.bub{display:none}}
+@media(max-width:760px){#tanks{grid-template-columns:minmax(0,1fr)}.wb{grid-template-columns:56px minmax(0,1fr) 40px;column-gap:8px}}
+@media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,.past,.proj,.dot,#prog::after{animation:none!important}.wf{transition:none!important}}
 /* 관리자 */
 .adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .nm.row.admin.on>svg:first-child,.adm .nm.row.admin:active>svg:first-child{color:var(--accent)}
 .adm .nm.row.admin,.adm .nm.row.admin:hover,.adm .nm.row.admin:active,.adm .nm.row.admin.on{background:none}
@@ -444,13 +438,13 @@ function paintMcp(){const box=$('#mcpman');if(!box)return;const sig=JSON.stringi
   el.querySelector('.mcpl').replaceChildren(...names.length?names.map(n=>h('span',{},n,MCPN.test(n)?h('button',{className:'more',disabled:!m?.remove,title:m?.remove?'삭제':why,'aria-label':`${CN[c]}에서 ${n} 삭제`,onclick:act(async()=>{await mcpDo('mcp_remove',{cli:c,name:n})})},'삭제'):'')):[h('small',{},'연결된 MCP 없음')])}}
 $('#plug').onclick=plugSheet;
 
-/* ---------- 구독과 사용량: 물통(남은 양), 그래프(흐름과 예상), 모델 순서 ---------- */
+/* ---------- 구독과 사용량: 창별 막대(남은 양), 그래프(흐름과 예상), 모델 순서 ---------- */
 const VC={claude:'#e58a62',codex:'#4fbf9b',agy:'#6c9bff',grok:'#b79af0'},PLANS={claude:'Claude Pro',codex:'ChatGPT Plus',agy:'Google AI Pro',grok:'Grok Plus'};
 let U=null,uTimer=0,editRole='';
 const ago=t=>{const s=Math.max(0,Date.now()/1000+skew-t);return s<60?'방금':s<3600?Math.floor(s/60)+'분 전':s<86400?Math.floor(s/3600)+'시간 전':Math.floor(s/86400)+'일 전'};
 const until=t=>{const s=t-(Date.now()/1000+skew);if(s<=0)return'곧';const d=Math.floor(s/86400),hh=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}일 ${hh}시간`:hh?`${hh}시간 ${m}분`:`${Math.max(1,m)}분`};
 const pct=x=>Math.round(x*100)+'%';
-async function usageSheet(){sheet('구독과 사용량','남은 양은 각 서비스가 알려준 값이야. Claude는 Swarm이 부를 때마다, Codex와 agy는 1분마다 새로 받아와. Grok은 남은 %를 알려주지 않아서 쓴 횟수와 비용만 보여.',[h('div',{id:'tanks'}),h('div',{id:'chart'}),h('div',{id:'roles'}),h('div',{style:'display:flex;gap:12px;align-items:center;margin-top:12px'},h('button',{className:'pill',onclick:()=>check()},'로그인 다시 확인'))]);
+async function usageSheet(){sheet('구독과 사용량','남은 양은 각 서비스가 알려준 값이야. Claude는 Swarm이 부를 때마다, Codex와 agy는 1분마다 새로 받아와. Grok은 남은 %를 알려주지 않아서 쓴 횟수와 비용만 보여.',[h('div',{id:'tanks'}),h('small',{className:'ulg'},'색 막대 = 남은 양 · 세로 눈금 = 고르게 쓸 때의 기준'),h('div',{id:'chart'}),h('div',{id:'roles'}),h('div',{style:'display:flex;gap:12px;align-items:center;margin-top:12px'},h('button',{className:'pill',onclick:()=>check()},'로그인 다시 확인'))]);
  $('#dlg').querySelector('p')?.after(h('div',{className:'urf'},h('button',{className:'pill rf',id:'urf',onclick:()=>pullUsage(true),'aria-label':'지금 새로고침'},ic('refresh'),h('span',{},'새로고침')),h('small',{id:'ustat',role:'status'})));
  $('#dlg').classList.add('wide');$('#dlg').addEventListener('close',()=>{$('#dlg').classList.remove('wide');clearInterval(uTimer)},{once:true});tankSig=chartSig=roleSig=drawSig=chartF='';check();await pullUsage(true);clearInterval(uTimer);uTimer=setInterval(()=>{if($('#tanks')&&!document.hidden)pullUsage()},3000)}
 let uAt=0,uBusy=false;
@@ -462,17 +456,25 @@ let tankSig='',chartSig='',roleSig='',drawSig='',chartF='';
 function paintUsage(){if(!U||!$('#tanks'))return;const tk=JSON.stringify([U.usage,crew]);if(tk!==tankSig){tankSig=tk;paintTanks()}
  const hk=JSON.stringify(CL.map(c=>U.usage[c].hist.slice(-200))),cs=hk+Math.floor(Date.now()/60000);if(cs!==chartSig){chartSig=cs;const draw=hk!==drawSig;drawSig=hk;paintChart(draw)}
  const rs=JSON.stringify([U.roles,U.auto,U.full,editRole]);if(rs!==roleSig){roleSig=rs;paintRoles()}}
-function tank(c,u){const left=u.left,lv=left==null?null:Math.max(0,Math.min(1,left)),boil=u.active,low=lv!=null&&lv<.2,cr=crew.find(x=>x.cli===c)||{};
- const g=h('div',{className:'glass'+(boil?' boiling':'')+(lv==null?' unknown':''),style:`--c:${VC[c]};--lv:${lv==null?0:lv};--speed:${boil?Math.max(.6,1.6-boil*.3):4.5}s`},
-  lv==null?'':h('div',{className:'liquid'},h('svg',{viewBox:'0 0 200 20',preserveAspectRatio:'none',className:'wave','aria-hidden':'true'},[]),h('div',{className:'bubs'},Array.from({length:boil?14:6},(_,i)=>h('i',{className:'bub',style:`--x:${(i*37)%92+4}%;--d:${(i*0.37)%2.4}s;--s:${4+(i*5)%7}px`})))),
-  h('div',{className:'lvl'},c==='grok'&&lv==null?[h('b',{},u.calls_week+'번'),h('small',{},u.cost_week?`이번 주 $${u.cost_week.toFixed(2)} 어치`:'이번 주 호출')]
-   :[h('b',{},lv==null?(u.probing?'…':'?'):pct(lv)),h('small',{},lv==null?(u.probing?'읽는 중':'아직 모름'):boil?`${boil}개 작업 중`:'남음')]));
- const w=g.querySelector('svg');if(w)w.innerHTML='<path d="M0 10 Q 25 2 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/>';
- const rows=u.windows.map(x=>h('div',{className:'wr'},h('span',{},x.name),h('b',{className:x.left<.2?'bad':x.left<.5?'warn':''},pct(x.left)+' 남음'),h('small',{},x.expired?'초기화됨':x.reset?until(x.reset)+' 뒤 초기화':'')));
+/* 창 하나의 상태. ws = 같은 모델의 모든 창. pace = 초기화까지 남은 시간 비율(고르게 쓰면 이만큼 남아 있어야 함) */
+function winState(x,ws,now){const left=x.left??0,pace=x.reset&&x.span&&!x.expired?Math.max(0,Math.min(1,(x.reset-now)/x.span)):null;
+ const k=left<=0?['소진','r']:ws.some(o=>o!==x&&o.left!=null&&o.left<=0)?['주간이 소진돼 사용 불가','y']
+  :pace!=null?(left>=pace?['여유','g']:left>=pace*.75?['약간 빠름','y']:['이 속도면 초기화 전에 소진','r'])
+  :left<.2?['부족','r']:left<.5?['적음','y']:['여유','g'];
+ return{text:k[0],tone:k[1],pace}}
+function winRow(x,ws){const st=winState(x,ws,Date.now()/1000+skew),w=Math.max(0,Math.min(1,x.left??0));
+ const track=h('div',{className:'wt'},w>0?h('i',{className:'wf',style:`width:${(w*100).toFixed(1)}%`}):'',x.reset&&x.span&&!x.expired?h('i',{className:'wk',style:`left:${(st.pace*100).toFixed(1)}%`,'aria-hidden':'true'}):'');
+ return h('div',{className:'wb '+st.tone,role:'group','aria-label':`${x.name} ${pct(x.left??0)} 남음, ${st.text}`},h('span',{},x.name),track,h('b',{},pct(x.left??0)),
+  h('div',{className:'ws'},h('span',{},st.text),h('small',{},x.expired?'초기화됨':x.reset?until(x.reset)+' 뒤 초기화':'')))}
+function tank(c,u){const left=u.left,lv=left==null?null:Math.max(0,Math.min(1,left)),busy=u.active,low=lv!=null&&lv<.2,cr=crew.find(x=>x.cli===c)||{};
+ const body=u.windows.length?u.windows.map(x=>winRow(x,u.windows))
+  :c==='grok'&&lv==null?[h('div',{className:'wnum'},h('b',{},u.calls_week+'번'),h('span',{},u.cost_week?`이번 주 $${u.cost_week.toFixed(2)} 어치`:'이번 주 호출'))]
+  :lv!=null?[winRow({name:'남은 양',left:lv},[])]
+  :[h('div',{className:'wnum'},h('b',{},u.probing?'…':'?'),h('span',{},u.probing?'읽는 중':'아직 모름'))];
  const note=u.blocked?h('small',{className:'bad'},`한도에 걸려서 ${new Date(u.blocked*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}까지 다른 모델로 넘겨`)
   :c==='grok'?h('small',{},`Grok CLI는 남은 %를 알려주지 않아. 오늘 ${u.calls_day}번${u.cost_day?` ($${u.cost_day.toFixed(2)})`:''}, 남은 %는 grok.com/dashboard에서 봐`)
   :u.pressure>=2?h('small',{className:'bad'},'거의 다 써서 초기화될 때까지 다른 모델에 먼저 맡겨'):!u.windows.length?h('small',{},u.probing?'한도를 읽는 중':c==='agy'?'agy usage에서 읽지 못했어. agy를 최신으로 업데이트해줘':c==='codex'?'codex app-server에서 읽지 못했어. 로그인과 Codex 버전을 확인해줘':'Swarm이 Claude를 한 번 부르면 나와'):h('small',{},ago(Math.max(...u.windows.map(x=>x.at)))+' 기준'+(u.pressure>=.35&&u.pressure<2?', 아껴 쓰는 중':''));
- return h('div',{className:'tank'+(low?' low':'')},g,h('div',{className:'tn'},av(c,1),h('b',{},CN[c])),h('small',{className:'plan2'},PLANS[c]+(cr.state&&cr.state!=='ok'&&cr.state!=='unknown'?`, ${cr.text}`:'')),rows,note)}
+ return h('div',{className:'tank'+(low?' low':'')},h('div',{className:'tn'},av(c,1),h('b',{},CN[c])),h('small',{className:'plan2'},PLANS[c]+(cr.state&&cr.state!=='ok'&&cr.state!=='unknown'?`, ${cr.text}`:'')+(busy?` · ${busy}개 작업 중`:'')),...body,note)}
 function paintTanks(){$('#tanks').replaceChildren(...CL.map(c=>tank(c,U.usage[c])))}
 /* 범례나 선에 hover·focus하면 그 모델만 진하게. 차트를 다시 그려도 chartF로 상태를 이어 간다 */
 function chartHi(c){chartF=c;const ch=$('#chart');if(!ch)return;ch.classList.toggle('foc',!!c);ch.querySelectorAll('[data-c]').forEach(e=>e.classList.toggle('on',e.dataset.c===c))}
