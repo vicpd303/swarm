@@ -188,7 +188,7 @@ dialog::backdrop{opacity:0;transition:opacity .16s,display .16s allow-discrete,o
 .row.first{min-height:36px;padding-top:8px;padding-bottom:8px;align-items:center}
 /* 호버: 줄 배경은 162행 전환, 점은 조금 커진다. 섹션 버튼은 버튼 대신 안의 그림이 움직인다 */
 .row>.sp{transition:transform var(--m) var(--e),background-color var(--q)}.row:hover>.sp{transform:scale(1.25)}
-.sec>button:not(.nm):active{transform:none}.sec>button:not(.nm):active svg{transform:scale(.92)}.sec>button[title="메뉴"]:hover svg{transform:scale(1.15)}.sec>button[title="새 대화"]:hover svg{transform:rotate(90deg)}
+.sec>button:not(.nm):active{transform:none}.sec>button[title="메뉴"]:hover svg{transform:scale(1.15)}.sec>button[title="새 대화"]:hover svg{transform:rotate(90deg)}.sec>button:not(.nm):active svg{transform:scale(.92)}
 #agents .agb{transition:transform var(--m) var(--e),background-color var(--q),filter var(--m) var(--e)}#agents .agb:hover{transform:translateY(-2px);filter:drop-shadow(0 4px 8px var(--background-deep))}#agents .agb:active{transform:scale(.95);transition-duration:var(--q)}
 .pill,.round{transition:background-color var(--q),border-color var(--q),color var(--q),opacity var(--m),transform var(--m) var(--e),filter var(--q)}.pill:hover:not(:disabled),.round:hover:not(:disabled){filter:brightness(1.12)}
 .li,.acct,.tank{transition:background-color var(--m) var(--e),border-color var(--m) var(--e),color var(--q),opacity var(--m)}div.li:hover,.acct:hover{border-top-color:var(--hi)}.tank:not(.low):hover{border-color:var(--hi);background:var(--card)}
