@@ -7,7 +7,7 @@ import WebKit
 let runFile = (NSHomeDirectory() as NSString).appendingPathComponent(".swarm-ui-run.json")
 let logFile = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/swarm.log")
 let windowStyle: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-let bgColor = NSColor(srgbRed: 0x0d / 255.0, green: 0x0d / 255.0, blue: 0x0f / 255.0, alpha: 1)
+let bgColor = NSColor(srgbRed: 0x0f / 255.0, green: 0x17 / 255.0, blue: 0x2a / 255.0, alpha: 1)
 let dragHeight: CGFloat = 28
 let trafficLightWidth: CGFloat = 80
 
