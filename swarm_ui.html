@@ -549,7 +549,10 @@ function paintChart(draw){const W=720,P=[104,12],now=Date.now()/1000+skew,t0=now
   if(pts.length>1)bar.append(el('path',{d:area(pts),class:'lpa',fill:VC[c]}),el('path',{d:'M'+line(pts),class:'lpl',stroke:VC[c]}));
   bar.append(el('path',{d:area(fut),class:'lfa',fill:`url(#chst-${c})`}),el('path',{d:'M'+line(fut),class:'lfl',stroke:VC[c]}));
   const lane=el('g',{class:'lane','data-c':c},el('rect',{x:P[0],y:ly,width:W-P[0]-P[1],height:LH,rx:6,class:'lbg'}),nm,bar);
-  let px=0;for(const[t,l,k]of[...(hit<end?[[hit,'바닥','w']]:[]),...(rs?[[rs,'초기화','r']]:[])]){const w=l.length*11+12,cx=Math.max(px+w/2+4,P[0]+w/2+2,Math.min(W-P[1]-w/2-2,X(t)));px=cx+w/2;const tx=el('text',{x:cx,y:ly+15,'text-anchor':'middle'});tx.textContent=l;
+  const cs=[...(hit<end?[[hit,'바닥','w']]:[]),...(rs?[[rs,'초기화','r']]:[])].map(([t,l,k])=>({l,k,w:l.length*11+12,t}));
+  let px=P[0]-2;for(const q of cs){q.cx=Math.max(px+q.w/2+4,Math.min(W-P[1]-q.w/2-2,X(q.t)));px=q.cx+q.w/2}
+  let rx=W-P[1]+2;for(const q of cs.slice().reverse()){q.cx=Math.min(q.cx,rx-q.w/2-4);rx=q.cx-q.w/2}
+  for(const{l,k,w,cx}of cs){const tx=el('text',{x:cx,y:ly+15,'text-anchor':'middle'});tx.textContent=l;
    lane.append(el('g',{class:'lchip '+k},el('rect',{x:cx-w/2,y:ly+4,width:w,height:15,rx:7.5,'stroke-width':1}),tx))}
   svg.append(hov(lane,c))});
  const nx=X(now);svg.append(el('line',{x1:nx,x2:nx,y1:LY-6,y2:LB+4,class:'nowl'}),el('polygon',{points:`${nx-6},${LY-15} ${nx+6},${LY-15} ${nx},${LY-6}`,class:'nowm'}));
