@@ -525,7 +525,7 @@ function paintChart(draw){const W=720,P=[104,12],now=Date.now()/1000+skew,t0=now
  const n=rows.length,any=n>0,blk=(n-1)*38+62,FH=Math.max(150,blk+16),y0=(FH-blk)/2+22,LY=FH+22,LH=26,LG=10,LB=LY+n*(LH+LG)-LG,H=LB+30,hy=y0+(n-1)*19;
  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'구독별 남은 사용량 흐름, 지난 하루 기록과 앞으로의 예상',...(draw?{class:'draw'}:{})}),defs=el('defs',{});svg.append(defs);
  // 위: 역할 파이프라인(정찰→계획→구현→리뷰→수정). 노드마다 그 역할을 가장 최근에 맡은 모델, 작업 중이면 링·글로우·패킷
- const RO=Object.keys(VERB),ny=50+Math.max(0,(FH-150)/2),RX=k=>46+k*86,live=D?.status==='running',last={},cur1={};
+ const RO=['정찰','계획','구현','리뷰','수정'].filter(r=>r in VERB),ny=50+Math.max(0,(FH-150)/2),RX=k=>46+k*86,live=D?.status==='running',last={},cur1={};
  if(D?.events)for(const b of model().calls.values()){if(!RO.includes(b.role))continue;if(!last[b.role]||b.t0>=last[b.role].t0)last[b.role]=b;if(live&&!b.t1&&(!cur1[b.role]||b.t0>=cur1[b.role].t0))cur1[b.role]=b}
  const lk=k=>`M${RX(k)+28} ${ny} C${RX(k)+43} ${ny} ${RX(k+1)-43} ${ny} ${RX(k+1)-28} ${ny}`,back=`M${RX(4)-12} ${ny+24} C${RX(4)-12} ${ny+70} ${RX(3)+12} ${ny+70} ${RX(3)+12} ${ny+24}`;
  const wires=el('g',{},...[0,1,2,3].map(k=>el('path',{d:lk(k),class:'rlk'})),el('path',{d:back,class:'rbk'})),pk=el('g',{}),rn=el('g',{}),top=el('g',{});svg.append(wires,pk,rn,top);
