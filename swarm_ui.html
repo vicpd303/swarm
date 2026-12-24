@@ -179,6 +179,10 @@ dialog::backdrop{opacity:0;transition:opacity .16s,display .16s allow-discrete,o
 #toast{opacity:0;transform:translate(-50%,-16px);transition:opacity .16s,transform .16s ease-in,display .16s allow-discrete,overlay .16s allow-discrete}#toast:popover-open{opacity:1;transform:translate(-50%,0);transition:opacity var(--m),transform .28s var(--in),display .28s allow-discrete,overlay .28s allow-discrete}@starting-style{#toast:popover-open{opacity:0;transform:translate(-50%,-24px)}}
 #prog{transition:width .6s var(--e)}
 body.solo{grid-template-columns:minmax(0,1fr)}body.solo #side{display:none}body.solo #main{display:grid}
+html.mac #top{padding-top:48px}
+html.mac #bar{padding-top:40px;min-height:96px}
+html.mac body.solo #bar{padding-left:80px}
+@media(max-width:760px){html.mac #bar{padding-left:80px}}
 </style>
 </head>
 <body>
