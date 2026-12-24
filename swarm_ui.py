@@ -933,9 +933,119 @@ def api_plugins(q):
             return {"cli": c, "items": [["github", "ok", f"{who[1]} 계정" if who else "연결됨"] if rc == 0 else ["github", "auth", "로그인 필요"]]}
         if c not in swarm.CLIS:
             raise Bad("모르는 CLI")
-        return {"cli": c, "items": swarm.plugins(c, cwd)}
+        return {"cli": c, "items": swarm.plugins(c, cwd), "mcp": mcp_caps(c)}
     except (swarm.SwarmError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as e:
         return {"cli": c, "items": [], "err": type(e).__name__}
+
+
+# ---------- 앱 안에서 CLI별 MCP 추가·삭제. 설정 파일은 읽지 않고 각 CLI 명령만 부른다 ----------
+MCP_CAPS, MCP_LOCK = {}, threading.Lock()
+MCP_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def mcp_caps(cli):
+    """{"add", "remove", "url": bool, "why": 안 될 때 이유}. agy·grok·codex는 --help 결과로 판단하고 메모리에 캐시한다."""
+    if not shutil.which(cli):      # 설치는 나중에 할 수 있어 캐시하지 않는다
+        return {"add": False, "remove": False, "url": False, "why": f"{cli}가 설치돼 있지 않음"}
+    with MCP_LOCK:
+        if cli in MCP_CAPS:
+            return MCP_CAPS[cli]
+        if cli == "claude":
+            res = {"add": True, "remove": True, "url": True, "form": "transport", "why": ""}
+        else:
+            def helps(*sub):
+                try:
+                    rc, out, err = swarm.sh([cli, "mcp", *sub, "--help"], Path.home(), timeout=20, env=swarm.clean_env())
+                except (OSError, subprocess.SubprocessError):
+                    return ""
+                return out + err if rc == 0 else ""
+            add, rm = helps("add"), helps("remove")
+            ok_add = bool(re.search(r"\bmcp\s+add\b", add, re.I))
+            ok_rm = bool(re.search(r"\bmcp\s+remove\b", rm, re.I))
+            if not (ok_add and ok_rm):      # 하위 명령 도움말이 없으면 mcp 도움말의 명령 목록에서 찾는다
+                top = helps()
+                ok_add = ok_add or bool(re.search(r"^\s+add\b", top, re.M))
+                ok_rm = ok_rm or bool(re.search(r"^\s+remove\b", top, re.M))
+                add = add or (top if ok_add else "")
+            # URL 추가: `--transport http <name> <url>`(claude·grok식), `--type http <name> <url>`(agy식),
+            # `<name> --url <url>`(codex식) 중 도움말에 보이는 쪽. 하나도 안 보이면 URL 추가는 끈다
+            http = bool(re.search(r"\bhttp\b", add, re.I))
+            form = ("transport" if http and re.search(r"--transport\b", add) else "type" if http and re.search(r"--type\b", add)
+                    else "url" if re.search(r"--url\b", add) else "")
+            url = bool(ok_add and http and form)      # http 전송이 도움말에 보일 때만 URL 추가를 켠다
+            why = "" if ok_add and ok_rm else f"{cli} mcp {'add' if not ok_add else 'remove'} 명령을 지원하지 않음"
+            res = {"add": ok_add, "remove": ok_rm, "url": url, "form": form if url else "", "why": why}
+        MCP_CAPS[cli] = res
+        return res
+
+
+def mcp_check(q):
+    cli, name = q.get("cli"), q.get("name")
+    if cli not in swarm.CLIS:
+        raise Bad("모르는 CLI")
+    if not isinstance(name, str) or not MCP_NAME.fullmatch(name) or name.startswith("-") or len(name) > 100:
+        raise Bad("이름은 영문, 숫자, -, _만 쓸 수 있음")
+    return cli, name
+
+
+# CLI 출력에 섞인 토큰·비밀값은 가려서 돌려준다
+MCP_SECRET = [re.compile(r"(?i)\b(bearer|basic|token)(\s*[:=]?\s+)[^\s'\"]+"),
+              re.compile(r"(?i)\b([A-Za-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth[A-Za-z_-]*|key))(\s*[:=]\s*['\"]?)[^\s'\",]+"),
+              re.compile(r"\b(sk|pk|ghp|gho|ghs|ghu|github_pat|xox[abposr]|ntn|secret)([-_])[A-Za-z0-9_-]{8,}")]
+
+
+def mcp_mask(t):
+    for r in MCP_SECRET:
+        t = r.sub(lambda m: m[1] + m[2] + "***", t)
+    return t
+
+
+def mcp_run(q, cmd):
+    cwd = project(q) if q.get("p") else Path.home()
+    try:
+        rc, out, err = swarm.sh(cmd, cwd, timeout=60, env=swarm.clean_env())
+    except (OSError, subprocess.SubprocessError) as e:
+        rc, out, err = 1, "", type(e).__name__
+    return {"ok": rc == 0, "out": mcp_mask(out.strip())[-2000:], "err": mcp_mask(err.strip())[-2000:]}
+
+
+def api_mcp_add(q):
+    cli, name = mcp_check(q)
+    url, command = q.get("url"), q.get("command")
+    if url and command:
+        raise Bad("명령과 URL 중 하나만 넣을 것")
+    if url:
+        u = urlparse(url) if isinstance(url, str) else None
+        if not u or u.scheme != "https" or not u.netloc or len(url) > 2000 or re.search(r"[\s\x00-\x1f]", url):
+            raise Bad("URL은 https:// 주소만 쓸 수 있음")
+        tail = [name, url]
+    else:
+        if not isinstance(command, str) or len(command) > 4000:
+            raise Bad("명령을 입력할 것")
+        try:
+            args = shlex.split(command)
+        except ValueError:
+            raise Bad("명령의 따옴표가 맞지 않음")
+        if not args or not args[0].strip():      # "''"처럼 따옴표만 있는 빈 명령도 거절
+            raise Bad("명령을 입력할 것")
+        tail = [name, "--", *args]
+    caps = mcp_caps(cli)
+    if not caps["add"]:
+        return {"ok": False, "disabled": True, "why": caps["why"], "out": "", "err": caps["why"]}
+    if url and not caps["url"]:
+        why = f"{cli}는 URL(http 전송) 추가를 지원하지 않음"
+        return {"ok": False, "disabled": True, "why": why, "out": "", "err": why}
+    if url and caps.get("form") == "url":
+        return mcp_run(q, [cli, "mcp", "add", name, "--url", url])
+    return mcp_run(q, [cli, "mcp", "add", *(["--" + caps.get("form", "transport"), "http"] if url else []), *tail])
+
+
+def api_mcp_remove(q):
+    cli, name = mcp_check(q)
+    caps = mcp_caps(cli)
+    if not caps["remove"]:
+        return {"ok": False, "disabled": True, "why": caps["why"], "out": "", "err": caps["why"]}
+    return mcp_run(q, [cli, "mcp", "remove", name])
 
 
 # 아이콘은 이 Mac에 설치된 앱에서 읽는다. (번들 ID, 앱 이름) 앞에 있는 것부터 찾는다
@@ -1479,7 +1589,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "mcp_add": api_mcp_add, "mcp_remove": api_mcp_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 
