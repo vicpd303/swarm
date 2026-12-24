@@ -648,12 +648,13 @@ function blank(){const p=proj(),k='blank'+cur;if(nodes.has(k))return;nodes.clear
  nodes.set(k,{sig:'',el});arrow();$('#in').replaceChildren(el);bar()}
 
 /* ---------- 입력창 ---------- */
-function grow(){const m=$('#msg');m.style.height='40px';m.style.height=Math.min(160,Math.max(40,m.scrollHeight))+'px';ready()}
+function grow(){const m=$('#msg');m.style.height='40px';m.style.height=Math.min(160,Math.max(40,m.scrollHeight))+'px';ready();if(!$('#menu').hidden)menuPos()}
 const ready=()=>$('#send').disabled=!($('#msg').value.trim()||ATT.some(a=>a.id))||ATT.some(a=>!a.id&&!a.err);
 function dock(){paintPending();$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').placeholder={new:'무엇이든 물어보거나 시켜줘',chat:'메시지 보내기',planned:'질문하거나 바꿀 점을 말해줘',running:'물어보거나 지시를 추가해'}[st]||'이어서 물어보거나 시켜줘';ready();
  const ag=to.startsWith('agent:')?AG.find(a=>'agent:'+a.id===to):null;if(to.startsWith('agent:')&&!ag)to='';const c=$('#who'),v=to||'swarm';if(c.dataset.v!==v+(ag?.name||'')+(ag?.icon||'')){c.dataset.v=v+(ag?.name||'')+(ag?.icon||'');c.title='받는 대상 바꾸기';c.replaceChildren(ag?agAv(ag,1):to?av(to,1):h('span',{className:'av s test'},ic('check')),h('span',{},ag?ag.name:to?CN[to]:'Swarm'),ic('chev'))}
  const pk=$('#agpick'),pv=ag?JSON.stringify([ag.id,ag.name,ag.icon,ag.color]):'';if(pk.dataset.v!==pv){pk.dataset.v=pv;pk.replaceChildren(...(ag?[h('div',{className:'chip'},agAv(ag,1),h('span',{},ag.name),h('button',{type:'button','aria-label':'선택 해제',title:'선택 해제',onclick:()=>useAgent(null)},ic('x')))]:[]))}paintAgents()}
-function menu(on){const m=$('#menu');m.hidden=!on;$('#who').setAttribute('aria-expanded',String(!!on));if(!on)return;const pick=v=>()=>{to=v;menu(false);dock();$('#msg').focus()};
+function menuPos(){const m=$('#menu'),b=$('#main').getBoundingClientRect().bottom;let t=Infinity;for(const id of['#pending','#agpick','#atts','#say']){const e=$(id);if(!e||e.hidden)continue;const r=e.getBoundingClientRect();if(r.height>0)t=Math.min(t,r.top)}if(t<Infinity)m.style.bottom=(b-t+8)+'px'}
+function menu(on){const m=$('#menu');if(on)menuPos();m.hidden=!on;$('#who').setAttribute('aria-expanded',String(!!on));if(!on)return;const pick=v=>()=>{to=v;menu(false);dock();$('#msg').focus()};
  m.replaceChildren(h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},h('span',{className:'av s test'},ic('check')),'Swarm (알아서 지휘)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v])),
   ...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'),
   h('button',{onclick:()=>{menu(false);setup()}},h('span',{className:'av s test'},ic('dots')),'설정 다시 열기'))}
@@ -663,7 +664,7 @@ $('#pick').onchange=e=>{attach([...e.target.files]);e.target.value=''};
 /* 첨부: + 로 고르기, 붙여넣기, 끌어다 놓기 */
 let ATT=[];
 const kb=n=>n<1024?n+'B':n<1048576?Math.round(n/1024)+'KB':(n/1048576).toFixed(1)+'MB';
-function paintAtt(){const box=$('#atts');box.hidden=!ATT.length;box.replaceChildren(...ATT.map(a=>h('div',{className:'att'+(a.err?' bad':a.id?'':' up')},a.url?h('img',{src:a.url,alt:''}):h('span',{className:'fi'},ic('file')),h('span',{className:'an'},h('b',{},a.name),h('small',{},a.err||(a.id?kb(a.size):'올리는 중'))),h('button',{type:'button','aria-label':a.name+' 빼기',onclick:()=>{ATT=ATT.filter(x=>x!==a);if(a.url)URL.revokeObjectURL(a.url);paintAtt();ready()}},ic('x')))));ready()}
+function paintAtt(){const box=$('#atts');box.hidden=!ATT.length;box.replaceChildren(...ATT.map(a=>h('div',{className:'att'+(a.err?' bad':a.id?'':' up')},a.url?h('img',{src:a.url,alt:''}):h('span',{className:'fi'},ic('file')),h('span',{className:'an'},h('b',{},a.name),h('small',{},a.err||(a.id?kb(a.size):'올리는 중'))),h('button',{type:'button','aria-label':a.name+' 빼기',onclick:()=>{ATT=ATT.filter(x=>x!==a);if(a.url)URL.revokeObjectURL(a.url);paintAtt();ready()}},ic('x')))));ready();if(!$('#menu').hidden)menuPos()}
 function attach(files){if(!cur){toast('프로젝트를 먼저 골라줘');return}
  for(const f of files){if(!f||!f.size&&!f.type)continue;const a={name:f.name||('붙여넣은 이미지.'+((f.type||'image/png').split('/')[1]||'png')),size:f.size,type:f.type,url:/^image\//.test(f.type)?URL.createObjectURL(f):''};
   if(f.size>20*1024*1024){a.err='20MB 넘음';ATT.push(a);continue}ATT.push(a);
@@ -678,7 +679,7 @@ document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();d
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#who'))menu(false);if(!e.target.closest('#ctx'))hideCtx()});
 document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))hideCtx()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu(false);hideCtx()}});
-window.addEventListener('scroll',hideCtx,true);window.addEventListener('resize',hideCtx);
+window.addEventListener('scroll',hideCtx,true);window.addEventListener('resize',()=>{hideCtx();if(!$('#menu').hidden)menuPos()});
 $('#msg').oninput=e=>{typed[key()]=e.target.value;grow()};
 const pending=new Map(),sending=new Set();
 function paintPending(){
