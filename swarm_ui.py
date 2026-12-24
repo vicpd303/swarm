@@ -972,7 +972,7 @@ def mcp_caps(cli):
             http = bool(re.search(r"\bhttp\b", add, re.I))
             form = ("transport" if http and re.search(r"--transport\b", add) else "type" if http and re.search(r"--type\b", add)
                     else "url" if re.search(r"--url\b", add) else "")
-            url = bool(ok_add and form)
+            url = bool(ok_add and http and form)      # http 전송이 도움말에 보일 때만 URL 추가를 켠다
             why = "" if ok_add and ok_rm else f"{cli} mcp {'add' if not ok_add else 'remove'} 명령을 지원하지 않음"
             res = {"add": ok_add, "remove": ok_rm, "url": url, "form": form if url else "", "why": why}
         MCP_CAPS[cli] = res
@@ -988,13 +988,25 @@ def mcp_check(q):
     return cli, name
 
 
+# CLI 출력에 섞인 토큰·비밀값은 가려서 돌려준다
+MCP_SECRET = [re.compile(r"(?i)\b(bearer|basic|token)(\s*[:=]?\s+)[^\s'\"]+"),
+              re.compile(r"(?i)\b([A-Za-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth[A-Za-z_-]*|key))(\s*[:=]\s*['\"]?)[^\s'\",]+"),
+              re.compile(r"\b(sk|pk|ghp|gho|ghs|ghu|github_pat|xox[abposr]|ntn|secret)([-_])[A-Za-z0-9_-]{8,}")]
+
+
+def mcp_mask(t):
+    for r in MCP_SECRET:
+        t = r.sub(lambda m: m[1] + m[2] + "***", t)
+    return t
+
+
 def mcp_run(q, cmd):
     cwd = project(q) if q.get("p") else Path.home()
     try:
         rc, out, err = swarm.sh(cmd, cwd, timeout=60, env=swarm.clean_env())
     except (OSError, subprocess.SubprocessError) as e:
         rc, out, err = 1, "", type(e).__name__
-    return {"ok": rc == 0, "out": out.strip()[-2000:], "err": err.strip()[-2000:]}
+    return {"ok": rc == 0, "out": mcp_mask(out.strip())[-2000:], "err": mcp_mask(err.strip())[-2000:]}
 
 
 def api_mcp_add(q):
@@ -1014,7 +1026,7 @@ def api_mcp_add(q):
             args = shlex.split(command)
         except ValueError:
             raise Bad("명령의 따옴표가 맞지 않음")
-        if not args:
+        if not args or not args[0].strip():      # "''"처럼 따옴표만 있는 빈 명령도 거절
             raise Bad("명령을 입력할 것")
         tail = [name, "--", *args]
     caps = mcp_caps(cli)
