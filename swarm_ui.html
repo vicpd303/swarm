@@ -150,6 +150,8 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 body.agdrag #say{border-style:dashed;border-color:var(--blue)}#say.agin{background:color-mix(in srgb,var(--primary) 12%,var(--background));border-color:var(--blue)}
 .agn{display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
 .agf{display:flex;gap:16px;align-items:flex-start;margin-bottom:8px}.agp .av{width:64px;height:64px;border-radius:18px;font-size:30px}.agcol{flex:1;display:flex;flex-direction:column;gap:8px}
+.agis{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.agt{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--background);border:2px solid transparent}.agt:hover{background:var(--hi)}.agt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}.agt img{width:32px;height:32px;image-rendering:pixelated}.agt.up{width:auto;padding:0 12px;font-size:13px;color:var(--ink)}
+#dlg:has(.agf){max-height:calc(100dvh - 32px);overflow-y:auto}
 .sws{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}.swc{width:28px;height:28px;border-radius:50%;border:2px solid transparent}.swc.on{border-color:#fff;box-shadow:0 0 0 2px #000 inset}
 #where{display:flex;gap:8px;align-items:center;margin-bottom:12px}#where .f{margin:0;flex:1}#where .round{background:var(--hi)}#dirs{height:min(360px,45vh);overflow:auto;border-top:1px solid var(--line)}#dirs .li{min-height:48px;padding:4px 8px;border-top:0;border-radius:10px}#dirs .li>svg:first-child{width:20px;height:20px}
 #toast{position:fixed;inset:24px auto auto 50%;margin:0;border:0;transform:translateX(-50%);max-width:min(440px,calc(100vw - 32px));background:#3a2322;color:#ffd9d4;padding:12px 16px;border-radius:14px;z-index:5}
@@ -571,15 +573,30 @@ let agSig=null;function paintAgents(){const box=$('#agents');if(!box)return;if(!
    ondragover:e=>{if(dragId&&dragId!==a.id)e.preventDefault()},
    ondrop:e=>{const id=e.dataTransfer.getData('application/x-swarm-agent');if(!id||id===a.id)return;e.preventDefault();e.stopPropagation();const ids=AG.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(a.id),0,id);act(async()=>{AG=(await api('agent_order',{order:ids})).agents;barSig='';bar(D?model():null)})()}},agAv(a))),
   h('button',{className:'agb add',title:'에이전트 만들기','aria-label':'에이전트 만들기',onclick:()=>agentSheet()},ic('plus')))}
-function agentSheet(a){const f={name:a?.name||'',icon:a?.icon||'',color:a?.color||AGC[AG.length%AGC.length],model:a?.model||'',prompt:a?.prompt||''};
+const AGN={fox:'여우',redpanda:'레서판다',corgi:'코기',cat:'삼색고양이',rabbit:'토끼',bear:'곰',wolf:'늑대',otter:'수달',squirrel:'다람쥐',raccoon:'너구리',hedgehog:'고슴도치',koala:'코알라',alpaca:'알파카',polarbear:'북극곰',deer:'사슴',ferret:'페럿',capybara:'카피바라',badger:'오소리',lynx:'스라소니',pomeranian:'포메라니안'};
+function agentSheet(a){const ks=Object.keys(AGI),used=new Set(AG.map(x=>x.icon));
+ const f={name:a?.name||'',icon:a?a.icon||'':'pi:'+(ks.find(k=>!used.has('pi:'+k))||ks[0]),color:a?.color||AGC[AG.length%AGC.length],model:a?.model||'',prompt:a?.prompt||''};
  const prev=h('span',{className:'agp'}),pv=()=>prev.replaceChildren(agAv({icon:f.icon||f.name.slice(0,1)||'?',color:f.color}));
  const inp=(k,ph,extra={})=>h('input',{className:'f',value:f[k],placeholder:ph,oninput:e=>{f[k]=e.target.value;pv()},...extra});
  const sw=h('div',{className:'sws'},AGC.map(c=>h('button',{type:'button',className:'swc'+(f.color===c?' on':''),style:`background:${c}`,'aria-label':'색 '+c,onclick:e=>{f.color=c;sw.querySelectorAll('.swc').forEach(b=>b.classList.toggle('on',b===e.currentTarget));pv()}})));
+ const mark=b=>pick.querySelectorAll('.agt').forEach(x=>x.classList.toggle('on',x===b));
+ const file=h('input',{type:'file',accept:'image/*',hidden:true,onchange:e=>{const fl=e.target.files[0];e.target.value='';if(!fl)return;
+  const url=URL.createObjectURL(fl),img=new Image();
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('이 그림은 열 수 없어')};
+  img.onload=()=>{URL.revokeObjectURL(url);const n=Math.min(img.naturalWidth,img.naturalHeight);if(!n)return toast('이 그림은 열 수 없어');
+   const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.imageSmoothingQuality='high';
+   x.drawImage(img,(img.naturalWidth-n)/2,(img.naturalHeight-n)/2,n,n,0,0,128,128);
+   let d=c.toDataURL('image/png');if(d.length>120000)d=c.toDataURL('image/webp',0.8);
+   if(d.length>120000||!/^data:image\/(png|webp);base64,/.test(d))return toast('그림이 너무 커서 아이콘으로 쓸 수 없어');
+   f.icon=d;mark(null);pv()};
+  img.src=url}});
+ const pick=h('div',{className:'agis'},ks.map(k=>h('button',{type:'button',className:'agt'+(f.icon==='pi:'+k?' on':''),'aria-label':AGN[k]||k,title:AGN[k]||k,onclick:e=>{f.icon='pi:'+k;mark(e.currentTarget);pv()}},
+  h('img',{src:AGI[k],alt:'',draggable:false}))),h('button',{type:'button',className:'agt up',onclick:()=>file.click()},'이미지 올리기'),file);
  const sel=h('select',{className:'f',onchange:e=>f.model=e.target.value},AGM.map(([v,l])=>h('option',{value:v,selected:f.model===v},l)));
  const ta=h('textarea',{className:'f',rows:6,placeholder:'이 에이전트가 늘 지킬 역할과 지시. 예) 너는 보안 검토 담당이야. 인증, 입력 검증, 비밀값 노출만 본다. 문제마다 파일과 줄, 고칠 방법을 적어.',oninput:e=>f.prompt=e.target.value},f.prompt);
  pv();
  sheet(a?'에이전트 고치기':'에이전트 만들기','만든 에이전트는 위 줄에 아이콘으로 생겨. 누르거나 입력창으로 끌어다 놓으면 그 에이전트에게 말하고, 작업으로 이어지면 이 지시가 계획과 구현에도 따라가.',[
-  h('div',{className:'agf'},prev,h('div',{className:'agcol'},h('label',{},h('small',{},'이름'),inp('name','예) 보안 검토',{maxLength:40})),h('label',{},h('small',{},'아이콘 (이모지나 글자)'),inp('icon','예) 🛡️ 또는 보',{maxLength:4})))),
+  h('div',{className:'agf'},prev,h('div',{className:'agcol'},h('label',{},h('small',{},'이름'),inp('name','예) 보안 검토',{maxLength:40})),h('div',{},h('small',{},'아이콘'),pick))),
   h('label',{},h('small',{},'색'),sw),h('label',{},h('small',{},'모델'),sel),h('label',{},h('small',{},'지시'),ta),
   h('div',{className:'acts'},a&&h('button',{className:'pill',onclick:act(async()=>{if(!confirm(a.name+' 에이전트를 지울까?'))return;AG=(await api('agent_delete',{id:a.id})).agents;if(to==='agent:'+a.id)to='';$('#dlg').close();barSig='';bar(D?model():null);dock()})},'지우기'),
    h('button',{className:'pill blue',onclick:act(async()=>{const r=await api('agent_save',{id:a?.id,...f});AG=r.agents;$('#dlg').close();useAgent(AG.find(x=>x.id===r.id))})},a?'저장':'만들고 바로 쓰기'))])}
