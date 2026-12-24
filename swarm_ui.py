@@ -821,7 +821,15 @@ def api_agent_save(q):
     if not name:
         raise Bad("이름을 입력할 것")
     model = q.get("model") if q.get("model") in swarm.ENGINES else ""
-    icon = str(q.get("icon", "")).strip()[:4] or name[:1]
+    icon = str(q.get("icon", "")).strip()
+    if icon.startswith("pi:"):              # 기본 아이콘 키
+        if not re.fullmatch(r"[a-z]{1,16}", icon[3:]):
+            raise Bad("아이콘 형식이 맞지 않음")
+    elif icon.startswith("data:"):          # 업로드 이미지
+        if len(icon) > 120000 or not re.fullmatch(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+", icon):
+            raise Bad("아이콘 형식이 맞지 않음")
+    else:
+        icon = icon[:4] or name[:1]
     color = q.get("color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(q.get("color", ""))) else "#6c9bff"
     with LOCK:
         c = load()
