@@ -804,11 +804,15 @@ def agent_of(to):
     return None
 
 
-def engines_for(to):
+def engines_for(to, model=None):
     a = agent_of(to)
     if a:
-        return [a["model"]] + [e for e in swarm.tiers("plan") if e != a["model"]] if a.get("model") in swarm.ENGINES else swarm.tiers("plan")
-    return [WHO[to]] if to in WHO else swarm.tiers("plan")
+        out = [a["model"]] + [e for e in swarm.tiers("plan") if e != a["model"]] if a.get("model") in swarm.ENGINES else swarm.tiers("plan")
+    else:
+        out = [WHO[to]] if to in WHO else swarm.tiers("plan")
+    if isinstance(model, str) and model in WHO:      # 사용자가 고른 모델을 맨 앞에, 나머지에서는 빼서 중복 없이
+        out = [WHO[model]] + [e for e in out if e != WHO[model]]
+    return out
 
 
 def agent_note(to):
@@ -1382,7 +1386,7 @@ def chat_call(root, *a):
     return r
 
 
-def edit_plan(repo, root, text, to):
+def edit_plan(repo, root, text, to, model=None):
     """실행 전 계획을 말로 고친다. 모델이 고친 전체를 돌려주면 검사한 뒤 바로 바꾼다. 실행은 사용자가 누를 때만 된다."""
     old = json.loads((root / "plan.json").read_text(encoding="utf-8"))
     g = guess(repo)
@@ -1405,7 +1409,7 @@ def edit_plan(repo, root, text, to):
 {said}
 </chat>"""
     err = ""
-    for e in engines_for(to):
+    for e in engines_for(to, model):
         try:
             (root / "logs").mkdir(exist_ok=True)
             new = chat_call(root, e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
@@ -1450,15 +1454,15 @@ def changes(a, b):
     return "바뀐 것: " + ", ".join(res) if res else ""
 
 
-def answer(repo, root, text, to, edit=False):
-    engines = engines_for(to)
+def answer(repo, root, text, to, edit=False, model=None):
+    engines = engines_for(to, model)
     ag = agent_of(to)
     by = "claude"
     try:
         ev = events(root)
         st = status(root, ev)
         if (edit or st == "planned") and st != "running" and (root / "plan.json").exists():
-            return edit_plan(repo, root, text, to)
+            return edit_plan(repo, root, text, to, model=model)
         does = {"chat": "코드베이스를 살펴보고 작업 계획을 세움. 사용자가 계획을 보고 실행을 눌러야 코드가 바뀜", "planned": "계획을 고침", "running": "아직 끝나지 않은 작업의 다음 모델 호출에 지시로 전달"}.get(st, "지금 결과 위에서 이어 할 새 작업의 계획을 만듦")
         try:
             plan = (root / "plan.json").read_text(encoding="utf-8")
@@ -1593,10 +1597,11 @@ def api_chat(q):
         say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}),
             **({"agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}} if ag else {}))
         text += files_note(files)
+        model = q.get("model") if isinstance(q.get("model"), str) and q.get("model") in WHO else None
     except BaseException:
         CHATTING.discard(str(root))
         raise
-    threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), daemon=True).start()
+    threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), kwargs={"model": model}, daemon=True).start()
     return {"run": root.name} if new else {}
 
 
