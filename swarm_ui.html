@@ -118,7 +118,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:12px;background:var(--bg);border-radius:12px;padding:8px 12px}.eri{display:flex;gap:12px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
 @media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
+@media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid,#prog::after{animation:none!important}.bub{display:none}}
 /* 관리자 */
 .adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .nm.row.admin.on>svg:first-child,.adm .nm.row.admin:active>svg:first-child{color:var(--accent)}
 .adm .nm.row.admin,.adm .nm.row.admin:hover,.adm .nm.row.admin:active,.adm .nm.row.admin.on{background:none}
@@ -184,6 +184,20 @@ dialog{opacity:0;transform:translateY(8px) scale(.98);transition:opacity .16s,tr
 dialog::backdrop{opacity:0;transition:opacity .16s,display .16s allow-discrete,overlay .16s allow-discrete}dialog[open]::backdrop{opacity:1;transition-duration:var(--l)}@starting-style{dialog[open]::backdrop{opacity:0}}
 #toast{opacity:0;transform:translate(-50%,-16px);transition:opacity .16s,transform .16s ease-in,display .16s allow-discrete,overlay .16s allow-discrete}#toast:popover-open{opacity:1;transform:translate(-50%,0);transition:opacity var(--m),transform .28s var(--in),display .28s allow-discrete,overlay .28s allow-discrete}@starting-style{#toast:popover-open{opacity:0;transform:translate(-50%,-24px)}}
 #prog{transition:width .6s var(--e)}
+/* 빈 프로젝트의 '첫 대화 시작하기': 한 줄짜리라 높이를 줄이고, 글씨 위치와 섹션 간격은 대화 줄과 같게(위 8+1, 아래 8+1) */
+.row.first{min-height:36px;padding-top:8px;padding-bottom:8px;align-items:center}
+/* 호버: 줄 배경은 162행 전환, 점은 조금 커진다. 섹션 버튼은 버튼 대신 안의 그림이 움직인다 */
+.row>.sp{transition:transform var(--m) var(--e),background-color var(--q)}.row:hover>.sp{transform:scale(1.25)}
+.sec>button:not(.nm):active{transform:none}.sec>button:not(.nm):active svg{transform:scale(.92)}.sec>button[title="메뉴"]:hover svg{transform:scale(1.15)}.sec>button[title="새 대화"]:hover svg{transform:rotate(90deg)}
+#agents .agb{transition:transform var(--m) var(--e),background-color var(--q),filter var(--m) var(--e)}#agents .agb:hover{transform:translateY(-2px);filter:drop-shadow(0 4px 8px var(--background-deep))}#agents .agb:active{transform:scale(.95);transition-duration:var(--q)}
+.pill,.round{transition:background-color var(--q),border-color var(--q),color var(--q),opacity var(--m),transform var(--m) var(--e),filter var(--q)}.pill:hover:not(:disabled),.round:hover:not(:disabled){filter:brightness(1.12)}
+.li,.acct,.tank{transition:background-color var(--m) var(--e),border-color var(--m) var(--e),color var(--q),opacity var(--m)}div.li:hover,.acct:hover{border-top-color:var(--hi)}.tank:not(.low):hover{border-color:var(--hi);background:var(--card)}
+/* 작업 중: 상태 글씨에 빛이 지나가고 진행 막대에 하이라이트가 흐른다. 투명 글씨는 움직임을 허용할 때만 */
+@media(prefers-reduced-motion:no-preference){
+.row:has(>.sp.running) small{background:linear-gradient(90deg,var(--dim) 0 35%,var(--ink) 50%,var(--dim) 65% 100%) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 2.4s linear infinite}
+#prog{overflow:hidden}#prog::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;background:linear-gradient(90deg,var(--link),var(--ink),var(--link));opacity:.8;animation:sweep 2.4s var(--e) infinite}
+}
+@keyframes shine{from{background-position:100% 0}to{background-position:-100% 0}}@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
 body.solo{grid-template-columns:minmax(0,1fr)}body.solo #side{display:none}body.solo #main{display:grid}
 html.mac #top{padding-top:48px}
 html.mac #bar{padding-top:40px;min-height:96px}
@@ -301,7 +315,7 @@ function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,ru
    !p.admin&&h('button',{'aria-label':name+' 메뉴',title:'메뉴',onclick:()=>projMenu(p)},ic('dots')),
    h('button',{'aria-label':name+'에서 새 대화',title:'새 대화',onclick:()=>go(p.path,null)},ic('plus'))),
    hid?'':rs.map(r=>makeRow(p,r)),
-   !hid&&!rs.length&&!p.admin?h('button',{className:'row',onclick:()=>go(p.path,null)},h('i',{className:'sp'}),h('span',{className:'t'},h('small',{},'첫 대화 시작하기'))):'')}
+   !hid&&!rs.length&&!p.admin?h('button',{className:'row first',onclick:()=>go(p.path,null)},h('i',{className:'sp'}),h('span',{className:'t'},h('small',{},'첫 대화 시작하기'))):'')}
  $('#list').replaceChildren(A?section(A):'',...P.filter(p=>!p.admin).map(section));
  P.forEach(p=>p.runs.forEach(r=>seen.add(p.path+r.id)));
  const need=P.filter(p=>!p.admin&&p.runs.some(r=>r.id&&['planned','attention','error'].includes(r.status))).length;document.title=(solo&&proj()?proj().name+' ':need?`(${need}) `:'')+'Swarm'+(DEMO?' 프로토타입':'')}
