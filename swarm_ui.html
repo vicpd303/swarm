@@ -131,6 +131,13 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.chip{display:inline-flex;gap:8px;align-items:center;padding:4px 12px 4px 4px;border-radius:10px;background:var(--hi);font-size:13px;line-height:18px}.chip.dim{opacity:.6}.chip small{color:var(--warn)}.arr{color:var(--dim)}.tier{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:12px;background:var(--bg);border-radius:12px;padding:8px 12px}.eri{display:flex;gap:12px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
+#roles .rflow{display:flex;flex-wrap:wrap;gap:12px 8px;align-items:stretch;margin-top:8px;padding-top:12px;border-top:1px solid var(--line);min-width:0}
+#roles .rstep{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}#roles .rstep+.rstep::before{content:'→';content:'→'/'';color:var(--dim);flex:none}
+#roles .rnode{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%;height:100%;padding:8px 12px 10px;border-radius:14px;background:var(--side);border:1px solid var(--line);color:var(--ink);font-size:14px;line-height:20px;transition:border-color var(--q),background var(--q)}
+#roles .rnode:hover{background:var(--hi)}#roles .rnode:focus-visible{outline:2px solid var(--link);outline-offset:2px}#roles .rnode.on{border-color:var(--blue);background:var(--card);box-shadow:inset 0 0 0 1px var(--blue)}
+#roles .rnode>b{font-weight:600}#roles .rnode>small{font-size:12px;line-height:16px;color:var(--dim)}#roles .rnode>small.warn{color:var(--warn)}
+#roles .rms{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}#roles .rtier{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;padding:2px;border-radius:10px;background:var(--bg)}#roles .rtier+.rtier::before{content:'›';content:'›'/'';color:var(--dim);margin:0 2px}
+#roles .rm{display:inline-flex;border-radius:10px}#roles .rm.dim{opacity:.6}#roles .rflow+.edr{margin-top:12px}
 @media(max-width:760px){#tanks{grid-template-columns:minmax(0,1fr)}.wb{grid-template-columns:56px minmax(0,1fr) 40px;column-gap:8px}}
 @media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,#chart *,#prog::after{animation:none!important}.wf{transition:none!important}}
 /* 관리자 */
@@ -567,9 +574,11 @@ function paintChart(draw){const W=720,P=[104,12],now=Date.now()/1000+skew,t0=now
  $('#chart').replaceChildren(h('div',{className:'ch'},h('b',{},'흐름과 예상'),h('small',{},'위는 지금 남은 양과 작업 흐름, 아래 레인은 지난 하루와 최근 3시간 속도로 본 예상')),any?svg:h('p',{className:'empty2'},'사용 기록이 쌓이면 여기에 그래프가 그려져'),h('div',{className:'leg'},leg));if(fc)$(`#chart .leg [data-c="${fc}"]`)?.focus();chartHi(chartF)}
 const chip=(e,why)=>h('span',{className:'chip'+(why?' dim':'')},av(U.engines[e],1),EN[e]||e,why&&h('small',{},why));
 const saveOrder=(role,order)=>act(async()=>{U=await api('order',{role,order});editRole='';paintUsage()});
-function paintRoles(){const rows=U.roles.map(r=>{const rv=r.role==='review',flat=x=>rv?x.flat():x,ed=editRole===r.role;
-  const now=rv?r.now.map((t,i)=>h('span',{className:'tier'},i?h('span',{className:'arr'},'→'):'',t.map(e=>chip(e,r.why[e])))):r.now.map((e,i)=>[i?h('span',{className:'arr'},'→'):'',chip(e,r.why[e])]);
-  return h('div',{className:'role'},h('div',{className:'rh'},h('b',{},r.name),r.moved&&h('small',{className:'warn'},'남은 양 때문에 순서가 바뀜'),r.custom&&h('small',{},'직접 정함'),h('button',{className:'more',onclick:()=>{editRole=ed?'':r.role;paintUsage()}},ed?'닫기':'바꾸기')),h('div',{className:'chips'},now),ed&&roleEditor(r))});
+function paintRoles(){const why=r=>r.why||{},mi=(e,w,big)=>{const n=EN[e]||e;return h('span',{className:'rm'+(w?' dim':''),role:'img',title:w||n,'aria-label':w?`${n}, ${w}`:n},big?av(U.engines[e]):av(U.engines[e],1))};
+ let open=null;const nodes=U.roles.map(r=>{const rv=r.role==='review',ed=editRole===r.role,on=ed,w=why(r);if(ed)open=r;
+  const ms=rv?r.now.map((t,i)=>h('span',{className:'rtier',role:'group','aria-label':`${i+1}단계`},t.map((e,j)=>mi(e,w[e],!j)))):r.now.map((e,i)=>mi(e,w[e],!i));
+  return h('span',{className:'rstep'},h('button',{type:'button',className:'rnode'+(on?' on':''),'aria-expanded':String(on),onclick:()=>{editRole=ed?'':r.role;paintUsage()}},h('b',{},r.name),h('span',{className:'rms'},ms),r.moved&&h('small',{className:'warn'},'남은 양 때문에 순서가 바뀜'),r.custom&&h('small',{},'직접 정함')))});
+ const rows=[h('div',{className:'rflow'},nodes),open&&roleEditor(open)].filter(Boolean);
  $('#roles').replaceChildren(h('div',{className:'ch'},h('b',{},'모델 순서'),h('label',{className:'sw'},h('input',{type:'checkbox',checked:U.auto,onchange:act(async e=>{U=await api('order',{auto:e.target.checked});paintUsage()})}),h('span',{},'남은 양에 따라 자동으로 바꾸기'))),
   h('label',{className:'sw'},h('input',{type:'checkbox',checked:U.full,onchange:act(async e=>{U=await api('order',{full:e.target.checked});paintUsage()})}),h('span',{},'모든 권한 위임: 모델이 묻지 않고 명령 실행, 파일 수정, 연결된 서비스 쓰기까지 해')),
   h('small',{className:'rx'},'앞 모델이 먼저 일하고, 실패하거나 한도에 걸리면 다음으로 넘어가. 자동이 켜져 있으면 주간 한도를 일정보다 빨리 쓰는 모델과 5시간 한도를 60% 넘게 쓴 모델을 뒤로 미루고, 95% 넘게 쓴 모델은 맨 뒤로 보내.'),...rows)}
