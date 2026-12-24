@@ -1597,10 +1597,10 @@ def api_chat(q):
         say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}),
             **({"agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}} if ag else {}))
         text += files_note(files)
+        model = q.get("model") if isinstance(q.get("model"), str) and q.get("model") in WHO else None
     except BaseException:
         CHATTING.discard(str(root))
         raise
-    model = q.get("model") if q.get("model") in WHO else None
     threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), kwargs={"model": model}, daemon=True).start()
     return {"run": root.name} if new else {}
 
