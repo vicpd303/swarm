@@ -1103,6 +1103,8 @@ LOGINS = {}
 
 
 def api_accounts(q):
+    if "s" not in q:
+        return {"services": {sid: name for sid, (name, _) in accounts.SERVICES.items()}}
     s = q.get("s")
     if s not in accounts.SERVICES:
         raise Bad("모르는 서비스")

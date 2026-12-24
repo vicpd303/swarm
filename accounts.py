@@ -1,4 +1,4 @@
-"""서비스 계정 연결(노션, 리니어, 센트리). 한 번 로그인하면 스웜 전체가 쓴다.
+"""서비스 계정 연결. 한 번 로그인하면 스웜 전체가 쓴다.
 
 각 서비스의 공식 원격 MCP 서버에 OAuth(PKCE)로 로그인한다. 비밀번호는 서비스 웹사이트에서만 입력하고 스웜은 보지 않는다.
 받은 토큰은 이 컴퓨터의 ~/.swarm-accounts.json(본인만 읽기)에만 두고, 그 서비스 주소로만 보낸다.
@@ -9,7 +9,16 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
-SERVICES = {"notion": ("Notion", "https://mcp.notion.com/mcp"), "linear": ("Linear", "https://mcp.linear.app/mcp"), "sentry": ("Sentry", "https://mcp.sentry.dev/mcp")}
+SERVICES = {
+    "notion": ("Notion", "https://mcp.notion.com/mcp"),
+    "linear": ("Linear", "https://mcp.linear.app/mcp"),
+    "sentry": ("Sentry", "https://mcp.sentry.dev/mcp"),
+    "atlassian": ("Atlassian", "https://mcp.atlassian.com/v1/mcp"),
+    "vercel": ("Vercel", "https://mcp.vercel.com"),
+    "stripe": ("Stripe", "https://mcp.stripe.com"),
+    "intercom": ("Intercom", "https://mcp.intercom.com/mcp"),
+    "monday": ("monday.com", "https://mcp.monday.com/mcp"),
+}
 STORE = Path.home() / ".swarm-accounts.json"
 PENDING, TOOLS = {}, {}
 
