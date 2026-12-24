@@ -151,7 +151,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 body.agdrag #say{border-style:dashed;border-color:var(--blue)}#say.agin{background:#1c2433;border-color:var(--blue)}
 .agn{display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
 .agf{display:flex;gap:16px;align-items:flex-start;margin-bottom:8px}.agp .av{width:64px;height:64px;border-radius:18px;font-size:30px}.agcol{flex:1;display:flex;flex-direction:column;gap:8px}
-.sws{display:flex;gap:8px;margin:4px 0 8px}.swc{width:28px;height:28px;border-radius:50%;border:2px solid transparent}.swc.on{border-color:#fff;box-shadow:0 0 0 2px #000 inset}
+.sws{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}.swc{width:28px;height:28px;border-radius:50%;border:2px solid transparent}.swc.on{border-color:#fff;box-shadow:0 0 0 2px #000 inset}
 @media(max-width:760px){#agents{max-width:40vw}}
 #where{display:flex;gap:8px;align-items:center;margin-bottom:12px}#where .f{margin:0;flex:1}#where .round{background:var(--hi)}#dirs{height:min(360px,45vh);overflow:auto;border-top:1px solid var(--line)}#dirs .li{min-height:48px;padding:4px 8px;border-top:0;border-radius:10px}#dirs .li>svg:first-child{width:20px;height:20px}
 #toast{position:fixed;inset:24px auto auto 50%;margin:0;border:0;transform:translateX(-50%);max-width:min(440px,calc(100vw - 32px));background:#3a2322;color:#ffd9d4;padding:12px 16px;border-radius:14px;z-index:5}
@@ -561,7 +561,7 @@ function manageLocalAgents(){
 
 /* ---------- 에이전트: 위 줄 아이콘을 누르거나 입력창으로 끌어다 놓으면 그 에이전트에게 말함 ---------- */
 const AGM=[['','Swarm이 알아서'],['opus','Opus 5.5 (Claude)'],['astra','Astra (Codex)'],['sol','Sol (Codex)'],['neon','Neon (agy)'],['carbon','Carbon (agy)'],['helium','Helium (agy)'],['orchestrator','Orchestrator (agy)'],['grok','Grok 4.7']];
-const AGC=['#e58a62','#f2c94c','#4fbf9b','#6c9bff','#b79af0','#ff6b8b','#9aa0a6'];
+const AGC=['#e58a62','#f2c94c','#4fbf9b','#6c9bff','#b79af0','#ff6b8b','#9aa0a6','#f2994a','#d4e157','#9ccc65','#4dd0c4','#4fc3f7','#8c9eff','#ce93d8','#f48fb1','#ef9a9a','#bcaaa4','#c5a880','#cfd8dc','#ffd180'];
 function useAgent(a){to=a?'agent:'+a.id:'';dock();barSig='';bar(D?model():null);$('#msg').focus();if(a)toast(a.name+'에게 말해');}
 function paintAgents(){const box=$('#agents');if(!box)return;let dragId=null;
  box.replaceChildren(...AG.map(a=>h('button',{className:'agb'+(to==='agent:'+a.id?' on':''),title:`${a.name}\n누르면 이 에이전트에게 말하고, 입력창으로 끌어다 놓아도 돼. 오른쪽 클릭으로 고치기`,'aria-label':a.name+' 에이전트에게 말하기',draggable:'true',
