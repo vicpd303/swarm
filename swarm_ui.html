@@ -156,9 +156,9 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .agb{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;flex:none;position:relative;transition:transform .12s,background .12s;cursor:grab}
 .agb:hover{background:var(--hi);transform:translateY(-1px)}.agb:active{cursor:grabbing;transform:scale(.94)}.agb .av{width:28px;height:28px;border-radius:9px}
 .agb.on{background:var(--hi);box-shadow:inset 0 0 0 2px var(--blue)}.agb.add{cursor:pointer;color:var(--dim)}.agb.add svg{width:18px;height:18px}
-#agents .agb{width:72px;height:72px;border-radius:24px}#agents .agb .av{width:56px;height:56px;border-radius:18px;font-size:30px}#agents .agb.add svg{width:36px;height:36px}
+#agents .agb{width:72px;height:auto;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:4px 4px 8px}#agents .agb.add{align-self:stretch;min-height:88px}#agents .agb .agn{font-size:12px;line-height:16px;color:var(--dim);width:100%;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;transition:color var(--q)}#agents .agb.on .agn{color:var(--ink)}#agents .agb .av{width:56px;height:56px;border-radius:18px;font-size:30px}#agents .agb.add svg{width:36px;height:36px}
 body.agdrag #say{border-style:dashed;border-color:var(--blue)}#say.agin{background:color-mix(in srgb,var(--primary) 12%,var(--background));border-color:var(--blue)}
-.agn{display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
+.agn{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
 .agf{display:flex;gap:16px;align-items:flex-start;margin-bottom:8px}.agp .av{width:64px;height:64px;border-radius:18px;font-size:30px}.agcol{flex:1;display:flex;flex-direction:column;gap:8px}
 .agis{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.agt{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--background);border:2px solid transparent}.agt:hover{background:var(--hi)}.agt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}.agt img{width:32px;height:32px;image-rendering:pixelated}.agt.up{width:auto;padding:0 12px;font-size:13px;color:var(--ink)}
 #dlg:has(.agf){max-height:calc(100dvh - 32px);overflow-y:auto}
@@ -605,7 +605,7 @@ let agSig=null;function paintAgents(){const box=$('#agents');if(!box)return;if(!
    ondragstart:e=>{dragId=a.id;e.dataTransfer.setData('application/x-swarm-agent',a.id);e.dataTransfer.effectAllowed='copyMove';document.body.classList.add('agdrag')},
    ondragend:()=>{document.body.classList.remove('agdrag')},
    ondragover:e=>{if(dragId&&dragId!==a.id)e.preventDefault()},
-   ondrop:e=>{const id=e.dataTransfer.getData('application/x-swarm-agent');if(!id||id===a.id)return;e.preventDefault();e.stopPropagation();const ids=AG.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(a.id),0,id);act(async()=>{AG=(await api('agent_order',{order:ids})).agents;barSig='';bar(D?model():null)})()}},agAv(a))),
+   ondrop:e=>{const id=e.dataTransfer.getData('application/x-swarm-agent');if(!id||id===a.id)return;e.preventDefault();e.stopPropagation();const ids=AG.map(x=>x.id).filter(x=>x!==id);ids.splice(ids.indexOf(a.id),0,id);act(async()=>{AG=(await api('agent_order',{order:ids})).agents;barSig='';bar(D?model():null)})()}},agAv(a),h('span',{className:'agn'},a.name))),
   h('button',{className:'agb add',title:'에이전트 만들기','aria-label':'에이전트 만들기',onclick:()=>agentSheet()},ic('plus')))}
 const AGN={fox:'여우',redpanda:'레서판다',corgi:'코기',cat:'삼색고양이',rabbit:'토끼',bear:'곰',wolf:'늑대',otter:'수달',squirrel:'다람쥐',raccoon:'너구리',hedgehog:'고슴도치',koala:'코알라',alpaca:'알파카',polarbear:'북극곰',deer:'사슴',ferret:'페럿',capybara:'카피바라',badger:'오소리',lynx:'스라소니',pomeranian:'포메라니안'};
 function agentSheet(a){const ks=Object.keys(AGI),used=new Set(AG.map(x=>x.icon));
