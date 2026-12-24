@@ -200,7 +200,7 @@ body.solo{grid-template-columns:minmax(0,1fr)}body.solo #side{display:none}body.
 <div id="bar"></div>
 <div id="localAgents"></div>
 <div id="feed" tabindex="-1"><div id="in" aria-live="polite"></div></div>
-<div id="dock"><div id="pending"></div><div id="localPick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="파일이나 이미지 첨부" title="파일이나 이미지 첨부"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><small>Enter 대기 · ⌘Enter 바로 보내기</small><input type="file" id="pick" multiple hidden></div>
+<div id="dock"><div id="pending"></div><div id="localPick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="파일이나 이미지 첨부" title="파일이나 이미지 첨부"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><small>Enter 대기 · ⌘Enter 끊고 보내기</small><input type="file" id="pick" multiple hidden></div>
 <div id="dropz" hidden><div><b>여기에 놓으면 첨부돼</b><small>이미지, 문서, 코드 파일. 하나에 20MB까지</small></div></div>
 <button class="round" id="down" aria-label="맨 아래로" title="맨 아래로" hidden></button>
 <div id="menu" hidden></div>
@@ -742,8 +742,16 @@ const pending=new Map(),sending=new Set();
 function paintPending(){
  const k=key(),q=pending.get(k)||[];
  $('#pending').replaceChildren(...q.map(item=>h('div',{},h('small',{},item.sending?'보내는 중':'대기 중'),h('span',{},item.label),
+  h('button',{className:'pill',disabled:!!item.sending,onclick:()=>sendNow(k,item)},'지금 보내기'),
   h('button',{className:'pill',disabled:!!item.sending,onclick:()=>{
-   q.splice(q.indexOf(item),1);if(!q.length)pending.delete(k);paintPending()}},'취소'))))}
+   const i=q.indexOf(item);if(i<0)return;q.splice(i,1);if(!q.length)pending.delete(k);paintPending()}},'취소'))))}
+function unqueue(k,item){
+ const q=pending.get(k);if(!q)return false;const i=q.indexOf(item);if(i<0)return false;
+ q.splice(i,1);if(!q.length)pending.delete(k);if(k===key())paintPending();return true}
+async function sendNow(k,item){
+ if(item.sending||!unqueue(k,item))return;
+ try{await api('chat',{...item.body,interrupt:true});if(k===key())stick=true;await tick(true)}
+ catch(e){if(e.message==='앞의 말에 답하는 중')enqueue(k,item,true);else toast(e.message)}}
 function enqueue(k,item,front=false){
  const q=pending.get(k)||[];if(front)q.unshift(item);else q.push(item);
  pending.set(k,q);if(k===key())paintPending()}
@@ -771,7 +779,7 @@ const submitChat=immediate=>act(async()=>{const m=$('#msg'),raw=m.value,text=raw
  const item={label:[text,...ok.map(f=>f.name)].filter(Boolean).join(' · '),body:{p:cur,run,text:a?'[에이전트: '+a.name+']\n'+a.prompt+'\n\n---\n'+text:text,to,scout,files:ok.map(a=>a.id),plan:D?.status==='planned'||redo?structuredClone(draft):null,edit:redo}};
  let r;
  if(!immediate&&(D?.thinking||pending.has(k)||sending.has(k)))enqueue(k,item);
- else try{r=await api('chat',item.body)}catch(e){
+ else try{r=await api('chat',immediate?{...item.body,interrupt:true}:item.body)}catch(e){
   if(e.message!=='앞의 말에 답하는 중')throw e;
   enqueue(k,item,immediate)}
  if(a&&pickAg===a)selectLocalAgent(null);
