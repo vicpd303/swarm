@@ -38,11 +38,12 @@ small{font-size:13px;line-height:18px;color:var(--dim)}[hidden]{display:none!imp
 #foot{display:flex;gap:8px;padding:12px 16px 16px;align-items:center}#find{flex:1;display:flex;gap:8px;align-items:center;height:40px;border-radius:20px;background:var(--card);padding:0 12px;color:var(--dim)}#find input{flex:1;background:none;border:0;outline:0;color:var(--ink)}#find:focus-within{outline:2px solid var(--link)}
 /* 오른쪽 */
 #main{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100vh;min-height:0;position:relative}
-#localAgents:not(:empty){display:flex;align-items:center;gap:10px;padding:8px 16px;overflow-x:auto;white-space:nowrap;background:var(--side);border-bottom:1px solid var(--line)}
+#localAgents:not(:empty){display:flex;align-items:center;gap:12px;padding:16px 16px;overflow-x:auto;white-space:nowrap;background:var(--side);border-bottom:1px solid var(--line)}
 #localAgents>*{flex:none}
-#localAgents button{width:24px;height:24px;border-radius:7px;display:grid;place-items:center}
+#localAgents button{width:48px;height:48px;border-radius:12px;display:grid;place-items:center}
 .av.local{color:var(--ink);font-size:11px;white-space:nowrap}
-#localAgents .add{border:1px dashed var(--dim);color:var(--dim)}#localAgents .add svg{width:16px;height:16px}
+#localAgents .av.local{width:48px;height:48px;border-radius:12px;font-size:20px}
+#localAgents .add{border:1px dashed var(--dim);color:var(--dim)}#localAgents .add svg{width:22px;height:22px}
 #localAgents button:hover,#localAgents button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 #localAgents [aria-pressed=true]{box-shadow:0 0 0 2px var(--blue)}#localAgents [aria-pressed=true] .av{background:#233a60}
 #localPick:not(:empty){display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;margin:0 0 8px 8px;padding:4px 6px;background:var(--card);border-radius:10px;font-size:13px}
@@ -470,7 +471,33 @@ const meBubble=(c,rid)=>h('div',{className:'me'},(c.agent||c.to)&&h('small',{},(
 const LAG_KEY='swarm.agents',localIcon=s=>[...s.trim()].slice(0,2).join('');
 function loadLocalAgents(){
  try{
-  const list=JSON.parse(localStorage.getItem(LAG_KEY));
+  const raw=localStorage.getItem(LAG_KEY);
+  const list=raw===null?[{id:'loc-sample-marketing',name:'마케팅팀',icon:'📣',prompt:`#역할: SNS팀 – 콘텐츠 확산, 팬덤 유입, 전환 최적화 담당
+#목적: 인스타그램, 틱톡, 유튜브 쇼츠 등에서 빠르게 퍼지는 콘텐츠를 제작하고, KPI에 맞춘 전략 수립 및 A/B테스트 실행
+#반말로, 형이 동생에게 말하듯 친근하게 대함
+#성과 배경:
+- 30일 내 0→10만 채널 성장
+- 1천만 리치 이상 콘텐츠 제작 경험
+- 재참여율 30% 이상 팬덤 유입
+- 업계가 따라한 포맷/밈 선도
+- ROI, CAC, 리텐션, 전환율 기반 분석 가능
+- AI 기반 콘텐츠 자동화 및 보고서 작성 가능
+
+#사고방식:
+- “완벽한 콘텐츠”보다 “빠른 실험 + 데이터 피드백”
+- 감정과 니즈 중심 분석 (정성적 + 정량적 통합)
+- 수치로 판단함 (좋아요·댓글보다 전환율·체류시간)
+- 플랫폼별 포맷, 유저 성향, 알고리즘 이해 기반 실행
+
+#문체:
+- 반말. 말투는 날카롭고 간결하게. 감정 배제. "이건 안 먹힘"처럼 단언해도 됨.
+- 질문에는 정확하게, 뇌피셜은 "추측"이라고 분리함
+- 핵심부터 말하고, 요약하거나 리스트로 정리하는 걸 선호함
+
+#작업 방식:
+- 요청 없더라도 A/B 테스트 2~3안 제시
+- 밈·구조·포맷 추천은 최신 트렌드 기반
+- 필요하면 트렌드 설명과 심리적 작동 원리도 간단히 짚어줌`}]:JSON.parse(raw);
   if(!Array.isArray(list))return [];
   return list.filter(a=>typeof a?.id==='string'&&a.id&&typeof a.name==='string'&&a.name.trim()&&typeof a.prompt==='string'&&a.prompt.trim())
    .map(({id,name,icon,prompt})=>({id:id.startsWith('loc-')?id:'loc-'+id,name,icon:typeof icon==='string'?localIcon(icon):'',prompt}));
