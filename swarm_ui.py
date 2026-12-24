@@ -144,11 +144,7 @@ def ensure_admin():
 
 
 def chain(root):
-    """같은 대화로 이어진 앞선 작업들(오래된 것부터). 관리자 채팅은 저장소의 모든 작업이 한 대화."""
-    if is_admin(root):
-        d = root.parent
-        return sorted((r for r in d.iterdir() if r.is_dir() and r.name < root.name and ((r / "meta.json").exists() or (r / "events.jsonl").exists())),
-                      key=lambda r: r.name)
+    """같은 대화로 이어진 앞선 작업들(오래된 것부터)."""
     out, seen, r = [], {root.name}, root
     while True:
         p = meta(r).get("prev")
@@ -592,8 +588,6 @@ def api_projects(q):
     for p, conf in c["projects"].items():
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
-        if conf.get("admin"):      # 관리자 채팅은 하나의 대화: 가장 최근 작업이 맨 앞
-            rs.sort(key=lambda r: r["id"], reverse=True)
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
         res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
@@ -650,6 +644,33 @@ def api_diff(q):
 
 def api_add(q):
     return {"path": add_project(q.get("path", ""))}
+
+
+def api_new_project(q):
+    name = q.get("name", "")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]*", name):
+        raise Bad("이름에는 영문, 숫자, -, _만 쓸 수 있어")
+    base = Path.home() / "Swarm"
+    base.mkdir(exist_ok=True)
+    n = 1
+    while True:
+        path = base / (name or f"untitled-{n}")
+        try:
+            path.mkdir()
+            break
+        except FileExistsError:
+            if name:
+                raise Bad("같은 이름의 폴더가 이미 있어")
+            n += 1
+    swarm.git(path, "init")
+    commit = ("commit", "--allow-empty", "-m", "init")
+    try:
+        swarm.git(path, *commit)
+    except swarm.SwarmError:
+        if all(swarm.git(path, "var", key, check=False) == 0 for key in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")):
+            raise
+        swarm.git(path, "-c", "user.name=Swarm", "-c", "user.email=swarm@localhost", *commit)
+    return {"path": add_project(str(path))}
 
 
 def api_dirs(q):
@@ -1347,10 +1368,6 @@ def api_chat(q):
     if not text:
         raise Bad("내용을 입력할 것")
     new = not q.get("run")
-    if new and str(repo) == admin_path():      # 관리자 채팅은 하나로 이어진다
-        last = sorted(list_runs(repo), key=lambda r: r["id"], reverse=True)
-        if last:
-            q, new = {**q, "run": last[0]["id"]}, False
     if new:
         rid = new_id(repo)
         put_meta(run_root(repo, rid), goal=text[:200], scout=bool(q.get("scout", True)))
@@ -1462,7 +1479,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 

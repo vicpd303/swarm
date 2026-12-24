@@ -69,6 +69,7 @@ label{display:block;font-size:13px;line-height:18px;color:var(--dim)}.f{display:
 .btns{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 16px}.empty{margin:auto 0;padding:24px 0}.empty h2{font-size:28px;line-height:36px;font-weight:700;letter-spacing:-.02em;margin:0 0 8px}.empty p{margin:0 0 20px;color:var(--dim);max-width:520px}.empty .ex{display:grid;gap:8px;justify-items:start}.empty .f{max-width:420px;margin:0 0 12px}
 .live b{font-weight:600}
 /* 입력창 */
+#pending{max-height:18vh;overflow:auto}#pending>div{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:16px;padding:6px 12px;margin-bottom:6px}#pending span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pending small,#dock>small{color:var(--dim)}
 #dock{padding:8px 24px 20px;max-width:760px;width:100%;margin:0 auto}#say{display:flex;align-items:flex-end;gap:4px;background:var(--card);border-radius:28px;padding:8px;border:1px solid var(--line)}#say:focus-within{border-color:#5a5a62}
 #say .round{background:none}#say .round:hover{background:var(--hi)}#say #send{background:var(--blue)}#say #send:disabled{background:var(--hi)}
 #msg{flex:1;background:none;border:0;outline:0;resize:none;height:40px;max-height:160px;padding:9px 4px;line-height:22px}::placeholder{color:var(--dim);opacity:1}#chip{align-self:center;display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap;padding:4px 8px 4px 4px;border-radius:12px;background:var(--hi)}
@@ -129,6 +130,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 @media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid{animation:none!important}.bub{display:none}}
 /* 관리자 */
+.adm .sec{height:auto;padding:0;margin:0}.adm .nm{min-width:0}.adm .t{min-width:0;overflow:hidden}
 .adm{padding:4px 0 10px;margin-bottom:6px;border-bottom:1px solid var(--line)}
 .row.admin{align-items:center}.row.admin .ai{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#f4f5f7 0%,#b9bec6 45%,#8a9099 55%,#d3d7dc 100%);color:#2a2d31;flex:none}.row.admin .ai svg{width:16px;height:16px}
 .ev.past{opacity:.85}.ev.past svg:first-child{color:var(--ok,#4fbf9b)}
@@ -197,7 +199,7 @@ body.solo{grid-template-columns:minmax(0,1fr)}body.solo #side{display:none}body.
 <div id="bar"></div>
 <div id="localAgents"></div>
 <div id="feed" tabindex="-1"><div id="in" aria-live="polite"></div></div>
-<div id="dock"><div id="localPick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="파일이나 이미지 첨부" title="파일이나 이미지 첨부"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><input type="file" id="pick" multiple hidden></div>
+<div id="dock"><div id="pending"></div><div id="localPick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="파일이나 이미지 첨부" title="파일이나 이미지 첨부"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><small>Enter 대기 · ⌘Enter 바로 보내기</small><input type="file" id="pick" multiple hidden></div>
 <div id="dropz" hidden><div><b>여기에 놓으면 첨부돼</b><small>이미지, 문서, 코드 파일. 하나에 20MB까지</small></div></div>
 <button class="round" id="down" aria-label="맨 아래로" title="맨 아래로" hidden></button>
 <div id="menu" hidden></div>
@@ -280,14 +282,19 @@ function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,ru
  const bad=crew.filter(c=>c.state&&!['ok','unknown'].includes(c.state)).length,wait=crew.some(c=>c.busy);
  $('#link').replaceChildren(h('i',{className:'sp '+(wait?'running':bad?'attention':'done')}),wait?'구독 확인하는 중':bad?`구독 ${bad}개 확인 필요`:'구독 4개로 실행');
  const f=find.trim().toLowerCase();
- const A=P.find(p=>p.admin),ar=A?.runs[0];
- $('#list').replaceChildren(A?h('div',{className:'adm'},h('button',{className:'row admin'+(cur===A.path?' on':''),title:A.path,onclick:()=>go(A.path,ar?.id||null)},
-   h('span',{className:'ai'},ic('shield')),h('span',{className:'t'},h('b',{},'관리자'),h('small',{className:ar&&['planned','attention'].includes(ar.status)?'warn':ar?.status==='error'?'bad':''},ar?(ar.status==='running'?'Swarm을 고치는 중':'Swarm 기능과 화면을 여기서 고쳐'):'Swarm 기능과 화면을 여기서 고쳐')),ar?h('i',{className:'sp '+ar.status}):'')):'',
-  ...P.filter(p=>!p.admin).map(p=>{const rs=p.runs.filter(r=>!f||((r.title||r.goal)+p.name).toLowerCase().includes(f)),hid=shut.has(p.path)&&!f;if(f&&!rs.length)return'';
-  return h('div',{},h('div',{className:'sec'},h('button',{className:'nm',title:p.path,'aria-expanded':String(!hid),onclick:()=>{hid?shut.delete(p.path):shut.add(p.path);saveShut();side()}},ic('right'),ic('folder'),h('b',{},p.name),p.runs.length||''),
-    h('button',{'aria-label':p.name+' 메뉴',title:'메뉴',onclick:()=>projMenu(p)},ic('dots')),h('button',{'aria-label':p.name+'에서 새 대화',title:'새 대화',onclick:()=>go(p.path,null)},ic('plus'))),
+ const A=P.find(p=>p.admin);
+ function section(p){
+  const name=p.admin?'관리자':p.name,rs=p.runs.filter(r=>!f||((r.title||r.goal)+name).toLowerCase().includes(f)),hid=shut.has(p.path)&&!f;
+  if(f&&!rs.length&&!p.admin)return'';
+  const ar=p.runs[0],toggle=()=>{hid?shut.delete(p.path):shut.add(p.path);saveShut();side()};
+  return h('div',{className:p.admin?'adm':''},h('div',{className:'sec'},
+   h('button',{className:p.admin?'nm row admin'+(cur===p.path?' on':''):'nm',title:p.path,'aria-expanded':String(!hid),onclick:toggle},ic('right'),
+    p.admin?[h('span',{className:'ai'},ic('shield')),h('span',{className:'t'},h('b',{},name),h('small',{className:ar&&['planned','attention'].includes(ar.status)?'warn':ar?.status==='error'?'bad':''},ar?.status==='running'?'Swarm을 고치는 중':'Swarm 기능과 화면을 여기서 고쳐')),ar?h('i',{className:'sp '+ar.status}):'']:[ic('folder'),h('b',{},name),p.runs.length||'']),
+   !p.admin&&h('button',{'aria-label':name+' 메뉴',title:'메뉴',onclick:()=>projMenu(p)},ic('dots')),
+   h('button',{'aria-label':name+'에서 새 대화',title:'새 대화',onclick:()=>go(p.path,null)},ic('plus'))),
    hid?'':rs.map(r=>makeRow(p,r)),
-   !hid&&!rs.length?h('button',{className:'row',onclick:()=>go(p.path,null)},h('i',{className:'sp'}),h('span',{className:'t'},h('small',{},'첫 대화 시작하기'))):'')}));
+   !hid&&!rs.length&&!p.admin?h('button',{className:'row',onclick:()=>go(p.path,null)},h('i',{className:'sp'}),h('span',{className:'t'},h('small',{},'첫 대화 시작하기'))):'')}
+ $('#list').replaceChildren(A?section(A):'',...P.filter(p=>!p.admin).map(section));
  P.forEach(p=>p.runs.forEach(r=>seen.add(p.path+r.id)));
  const need=P.filter(p=>!p.admin&&p.runs.some(r=>r.id&&['planned','attention','error'].includes(r.status))).length;document.title=(solo&&proj()?proj().name+' ':need?`(${need}) `:'')+'Swarm'+(DEMO?' 프로토타입':'')}
 function projMenu(p){sheet(p.name,p.path,[h('div',{className:'end',style:'justify-content:flex-start;flex-wrap:wrap'},
@@ -428,7 +435,18 @@ function roleEditor(r){const rv=r.role==='review';let list=structuredClone(r.bas
   box.replaceChildren(...items,h('div',{className:'erf'},pick,h('button',{className:'pill blue',onclick:saveOrder(r.role,list)},'저장'),h('button',{className:'pill',onclick:saveOrder(r.role,null)},'기본값으로')),rv&&h('small',{},'리뷰는 한 단계에 여러 모델을 둘 수 있어. 코드를 쓴 회사의 모델은 자동으로 빠져.'))};paint();return box}
 
 /* ---------- 이동 ---------- */
-function go(p,r){renaming?.cancel();hideCtx();cur=p;run=r===undefined?(P.find(x=>x.path===p)?.runs[0]?.id||null):r;D=null;draft=null;draftKey='';redo=false;open.clear();nodes.clear();$('#in').replaceChildren();stick=true;document.body.classList.add('chat');$('#msg').value=typed[key()]||'';grow();menu(false);tick(true);if(!run)$('#msg').focus()}
+function go(p,r){renaming?.cancel();hideCtx();cur=p;run=r===undefined?(P.find(x=>x.path===p)?.runs[0]?.id||null):r;D=null;draft=null;draftKey='';redo=false;open.clear();nodes.clear();$('#in').replaceChildren();stick=true;document.body.classList.add('chat');$('#msg').value=typed[key()]||'';paintPending();grow();menu(false);tick(true);if(!run)$('#msg').focus()}
+function newChat(){
+ const option=(label,icon,onclick,path)=>h('button',{className:'li',onclick},ic(icon),h('span',{className:'t'},h('b',{},label),path&&h('small',{},path)));
+ sheet('새 대화','프로젝트를 선택해.',[
+  ...P.filter(p=>!p.admin).map(p=>option(p.name,'folder',()=>{$('#dlg').close();go(p.path,null)},p.path)),
+  option('폴더 열기','folder',openProject),option('빈 프로젝트','plus',blankProject)])}
+function blankProject(){
+ const input=h('input',{className:'f',placeholder:'untitled-N',pattern:'[A-Za-z0-9_\\-]*',autocomplete:'off'});
+ const create=act(async()=>{const r=await api('new_project',{name:input.value});$('#dlg').close();await tick(true);go(r.path,null)});
+ sheet('빈 프로젝트','~/Swarm 아래에 만들어. 이름은 영문, 숫자, -, _만 가능하고 비워 두면 자동으로 정해져.',[
+  h('form',{onsubmit:create},h('label',{},'프로젝트 이름',input),h('div',{className:'end'},h('button',{className:'pill',type:'button',onclick:newChat},'뒤로'),h('button',{className:'pill blue',type:'submit'},'만들기')))],[]);
+ input.focus()}
 function openProject(){browse('')}
 const addProj=path=>act(async()=>{const r=await api('add',{path});$('#dlg').close();await load();go(r.path)});
 let was='';async function browse(path){let d;try{d=await api('dirs',{path})}catch(e){toast(e.message);if($('#dlg').open)return;d={path:'',up:null,home:'',git:false,dirs:[]}}
@@ -671,8 +689,8 @@ function blank(){const p=proj(),k='blank'+cur;if(nodes.has(k))return;nodes.clear
 
 /* ---------- 입력창 ---------- */
 function grow(){const m=$('#msg');m.style.height='40px';m.style.height=Math.min(160,Math.max(40,m.scrollHeight))+'px';ready()}
-const ready=()=>$('#send').disabled=!($('#msg').value.trim()||ATT.some(a=>a.id))||ATT.some(a=>!a.id&&!a.err)||!!(run&&D?.thinking);
-function dock(){$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').placeholder={new:'무엇이든 물어보거나 시켜줘',chat:'메시지 보내기',planned:'질문하거나 바꿀 점을 말해줘',running:'물어보거나 지시를 추가해'}[st]||'이어서 물어보거나 시켜줘';ready();
+const ready=()=>$('#send').disabled=!($('#msg').value.trim()||ATT.some(a=>a.id))||ATT.some(a=>!a.id&&!a.err);
+function dock(){paintPending();$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').placeholder={new:'무엇이든 물어보거나 시켜줘',chat:'메시지 보내기',planned:'질문하거나 바꿀 점을 말해줘',running:'물어보거나 지시를 추가해'}[st]||'이어서 물어보거나 시켜줘';ready();
  const ag=to.startsWith('agent:')?AG.find(a=>'agent:'+a.id===to):null;if(to.startsWith('agent:')&&!ag)to='';const c=$('#who'),v=to||'swarm';if(c.dataset.v!==v+(ag?.name||'')+(ag?.icon||'')){c.dataset.v=v+(ag?.name||'')+(ag?.icon||'');c.title='받는 대상 바꾸기';c.replaceChildren(ag?agAv(ag,1):to?av(to,1):h('span',{className:'av s test'},ic('check')),h('span',{},ag?ag.name:to?CN[to]:'Swarm'),ic('chev'))}}
 function menu(on){const m=$('#menu');m.hidden=!on;$('#who').setAttribute('aria-expanded',String(!!on));if(!on)return;const pick=v=>()=>{to=v;menu(false);dock();$('#msg').focus()};
  m.replaceChildren(h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},h('span',{className:'av s test'},ic('check')),'Swarm (알아서 지휘)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v])),...(AG.length?[h('small',{},'에이전트')]:[]),...AG.map(a=>h('button',{className:to==='agent:'+a.id?'on':'',onclick:()=>{menu(false);useAgent(a)}},agAv(a,1),a.name)),h('button',{onclick:()=>{menu(false);agentSheet()}},h('span',{className:'av s test'},ic('plus')),'에이전트 만들기'),
@@ -701,23 +719,60 @@ document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))hideCtx()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu(false);hideCtx()}});
 window.addEventListener('scroll',hideCtx,true);window.addEventListener('resize',hideCtx);
 $('#msg').oninput=e=>{typed[key()]=e.target.value;grow()};
-$('#msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(!$('#send').disabled)$('#say').requestSubmit($('#send'))}};
-$('#say').onsubmit=act(async()=>{const m=$('#msg'),text=m.value.trim(),ok=ATT.filter(a=>a.id);if((!text&&!ok.length)||!cur)return;if(ATT.some(a=>!a.id&&!a.err)){toast('첨부를 올리는 중이야. 잠깐만');return}
- const k=key(),a=pickAg;
- const r=await api('chat',{p:cur,run,text:a?'[에이전트: '+a.name+']\n'+a.prompt+'\n\n---\n'+text:text,to,scout,files:ok.map(a=>a.id),plan:D?.status==='planned'||redo?draft:null,edit:redo});
+const pending=new Map(),sending=new Set();
+function paintPending(){
+ const k=key(),q=pending.get(k)||[];
+ $('#pending').replaceChildren(...q.map(item=>h('div',{},h('small',{},item.sending?'보내는 중':'대기 중'),h('span',{},item.label),
+  h('button',{className:'pill',disabled:!!item.sending,onclick:()=>{
+   q.splice(q.indexOf(item),1);if(!q.length)pending.delete(k);paintPending()}},'취소'))))}
+function enqueue(k,item,front=false){
+ const q=pending.get(k)||[];if(front)q.unshift(item);else q.push(item);
+ pending.set(k,q);if(k===key())paintPending()}
+async function drain(k,state){
+ const q=pending.get(k);if(!q?.length||sending.has(k)||state?.thinking)return;
+ const item=q[0],{p,run}=item.body;sending.add(k);
+ try{
+  if(!state&&(await api('run',{p,run})).thinking)return;
+  if(q[0]!==item)return;
+  item.sending=true;if(k===key())paintPending();
+  await api('chat',item.body);
+  q.splice(q.indexOf(item),1);if(!q.length)pending.delete(k);
+  if(k===key()){stick=true;await tick(true)}
+ }catch(e){
+  if(e.message!=='앞의 말에 답하는 중'){
+   toast(e.message);
+   if(item.sending){q.splice(q.indexOf(item),1);if(!q.length)pending.delete(k)}
+  }
+ }finally{item.sending=false;sending.delete(k);if(k===key())paintPending()}}
+$('#msg').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+ e.preventDefault();if(!$('#send').disabled)submitChat(e.metaKey||e.ctrlKey)()}};
+$('#say').onsubmit=e=>submitChat(false)(e);
+const submitChat=immediate=>act(async()=>{const m=$('#msg'),raw=m.value,text=raw.trim(),ok=ATT.filter(a=>a.id);if((!text&&!ok.length)||!cur)return;if(ATT.some(a=>!a.id&&!a.err)){toast('첨부를 올리는 중이야. 잠깐만');return}
+ const k=key(),a=pickAg,attachments=ATT.slice();
+ const item={label:[text,...ok.map(f=>f.name)].filter(Boolean).join(' · '),body:{p:cur,run,text:a?'[에이전트: '+a.name+']\n'+a.prompt+'\n\n---\n'+text:text,to,scout,files:ok.map(a=>a.id),plan:D?.status==='planned'||redo?structuredClone(draft):null,edit:redo}};
+ let r;
+ if(!immediate&&(D?.thinking||pending.has(k)||sending.has(k)))enqueue(k,item);
+ else try{r=await api('chat',item.body)}catch(e){
+  if(e.message!=='앞의 말에 답하는 중')throw e;
+  enqueue(k,item,immediate)}
  if(a&&pickAg===a)selectLocalAgent(null);
- delete typed[k];m.value='';ATT.forEach(a=>a.url&&URL.revokeObjectURL(a.url));ATT=[];paintAtt();grow();stick=true;if(r.run){await load();go(cur,r.run)}else await tick(true)});
+ if(typed[k]===raw)delete typed[k];
+ if(k===key()&&m.value===raw)m.value='';
+ attachments.forEach(a=>a.url&&URL.revokeObjectURL(a.url));ATT=ATT.filter(a=>!attachments.includes(a));paintAtt();grow();
+ if(k!==key())return;
+ stick=true;if(r?.run){await load();if(k===key())go(item.body.p,r.run)}else if(r)await tick(true)});
 
 /* ---------- 새로고침 ---------- */
 let B0='';async function load(){const r=await api('projects');if(B0&&r.build&&r.build!==B0){try{sessionStorage.setItem('swarm.where',JSON.stringify([cur,run]))}catch{}location.reload();return}B0=r.build||B0;AG=r.agents||[];const t={};P.forEach(p=>t[p.path]=p);P=r.projects;if(!proj()&&!solo){cur=P[0]?.path||null;run=proj()?.runs[0]?.id||null}return r.setup_done}
 let seq=0,first=true;async function tick(){const my=++seq;let showSetup=false;try{const done=await load();if(my!==seq)return;if(first){first=false;showSetup=!DEMO&&!done;try{const w=JSON.parse(sessionStorage.getItem('swarm.where')||'null');sessionStorage.removeItem('swarm.where');if(w&&P.some(p=>p.path===w[0])){cur=w[0];run=w[1];document.body.classList.add('chat')}}catch{}if(cur&&run===null)run=proj()?.runs[0]?.id||null}side();
+  for(const k of pending.keys())if(k!==key())drain(k);
   if(!cur||!run){D=null;blank();dock();return}
-  const d=await api('run',{p:cur,run});if(my!==seq)return;D=d;D.chat||=[];skew=D.now-Date.now()/1000;draw();dock();
+  const d=await api('run',{p:cur,run});if(my!==seq)return;D=d;D.chat||=[];skew=D.now-Date.now()/1000;draw();dock();drain(key(),D);
   const l=D.chat.at(-1);if(!jumped.has(run)){jumped.add(run);D.chat.forEach(c=>c.run&&jumped.add(c.run+'>'))}else if(l?.run&&!jumped.has(l.run+'>')){jumped.add(l.run+'>');go(cur,l.run)}
  }catch(e){if(my!==seq)return;toast(e instanceof TypeError?'앱 서버가 꺼져 있어. 스웜을 다시 열어줘':e.message)}
  finally{if(showSetup&&!$('#dlg').open)setup()}}
 $('#addp').append(ic('folder'));$('#newb').append(ic('plus'));$('#plus').append(ic('plus'));$('#send').append(ic('up'));$('#down').append(ic('down'));$('#find').prepend(ic('find'));
-$('#addp').onclick=openProject;$('#newb').onclick=()=>cur?go(cur,null):openProject();$('#link').onclick=usageSheet;$('#q').oninput=e=>{find=e.target.value;side()};
+$('#addp').onclick=openProject;$('#newb').onclick=newChat;$('#link').onclick=usageSheet;$('#q').oninput=e=>{find=e.target.value;side()};
 setInterval(()=>document.querySelectorAll('[data-t0]').forEach(e=>e.textContent=dur(now()-e.dataset.t0)),1000);
 setTimeout(()=>checkPlug(),1200);check();icons('svcicons').catch(()=>{});icons().catch(e=>toast('앱 아이콘을 못 읽어서 글자로 보여줄게. '+e.message));tick();setInterval(()=>{if(!busy)tick()},DEMO?500:1500);
 </script>
