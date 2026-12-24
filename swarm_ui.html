@@ -83,6 +83,15 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--hi);border
 #askb{background:none;color:var(--muted)}#askb:not(:disabled){color:#fff;background:var(--blue);transform:scale(.8)}#askb:active:not(:disabled){transform:scale(.74)}#askb.busy{opacity:1}
 .flash,.plan .flash{animation:flash 1.8s var(--e)}@keyframes flash{0%,40%{background-color:color-mix(in srgb,var(--primary) 24%,var(--background))}}.run small.go{display:block;margin-top:-4px}
 #link,#plug{display:flex;width:100%;gap:12px;align-items:center;margin-top:4px;color:var(--dim);font-size:13px;line-height:20px}#link>span,#plug>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#plug:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+/* 사이드바 구독·플러그인 아이콘 스택. 앱 아이콘 CSS의 border-radius:0보다 구체적인 선택자로 원형을 지킨다 */
+.stk{display:flex;align-items:center;flex:none;height:20px;padding-left:2px}
+#link .av,#plug .av{width:16px;height:16px;border-radius:50%;font-size:7px;letter-spacing:-.04em;background-size:78%;--rc:var(--side);box-shadow:0 0 0 2px var(--rc)}#link .av+.av,#plug .av+.av{margin-left:-4px}#link .av::before,#plug .av::before{content:attr(data-g)}
+#link .av.r-ok{--rc:var(--ok)}#link .av.r-busy{--rc:var(--link)}#link .av.r-warn{--rc:var(--warn)}#plug .av.no{--o:.4;opacity:.4}
+#plug .stk .more{margin-left:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--hi);color:var(--ink);font-size:10px;line-height:16px;font-weight:600;text-align:center}#plug .stk .more::before{content:attr(data-n)}
+#link .stk.pop .av{animation:stkpop .4s var(--in) calc(var(--i)*60ms) both}
+#link .stk.busy .av,#plug .stk.busy .av{animation:stkb 2.4s ease-in-out calc(var(--i)*.4s) infinite}
+#link .stk.busy.pop .av{animation:stkpop .4s var(--in) calc(var(--i)*60ms) both,stkb 2.4s ease-in-out calc(var(--i)*.4s + .4s) infinite}
+@keyframes stkpop{from{transform:scale(.3);opacity:0}60%{transform:scale(1.15);opacity:1}}@keyframes stkb{0%,50%,100%{opacity:var(--o,1)}25%{opacity:calc(var(--o,1)*.35)}}
 .li small.one{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}.acct{display:flex;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid var(--line)}.acct .t{flex:1}.acct b,.acct small{display:block}.acct .more{color:var(--dim);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.acct .more:hover{background:var(--hi);color:var(--ink)}
 .cli{border-top:1px solid var(--line);padding:4px 0}.cli summary{cursor:pointer;color:var(--dim);font-size:13px;line-height:18px;padding:12px 0}.cli summary:hover{color:var(--ink)}
 .mcpc{padding:12px 0;border-top:1px solid var(--line)}.mcpc>b{display:flex;gap:8px;align-items:center;font-weight:600}.mcpc>b small{font-weight:400;color:var(--dim)}.mcpl{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.mcpl>span{display:inline-flex;gap:8px;align-items:center;background:var(--card);border-radius:10px;padding:2px 4px 2px 12px;font-size:13px;line-height:24px}.mcpl>small{color:var(--dim);font-size:13px}.mcpf{display:flex;gap:8px;align-items:center}.mcpf .f{margin:0;min-height:34px;padding:4px 12px;font-size:13px}.mcpf .f:first-child{width:28%;flex:none}.mcpf .pill{margin:0;flex:none}#mcpout{margin-top:12px}
@@ -118,7 +127,7 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:12px;background:var(--bg);border-radius:12px;padding:8px 12px}.eri{display:flex;gap:12px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
 @media(max-width:760px){#tanks{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:reduce){.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid,#prog::after{animation:none!important}.bub{display:none}}
+@media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,.wave,.bub,.proj,.dot,.boiling .liquid,#prog::after{animation:none!important}.bub{display:none}}
 /* 관리자 */
 .adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .nm.row.admin.on>svg:first-child,.adm .nm.row.admin:active>svg:first-child{color:var(--accent)}
 .adm .nm.row.admin,.adm .nm.row.admin:hover,.adm .nm.row.admin:active,.adm .nm.row.admin.on{background:none}
@@ -299,10 +308,14 @@ function makeRow(p,r){
  const b=h('button',{className:'row'+(p.path===cur&&r.id===run?' on':'')+(seen.size&&!seen.has(p.path+r.id)?' enter':''),'data-p':p.path,'data-run':r.id,onclick:()=>go(p.path,r.id)},
   h('i',{className:'sp '+r.status}),h('span',{className:'t'},h('b',{},r.title||r.goal),h('small',{className:['planned','attention'].includes(r.status)?'warn':r.status==='error'?'bad':''},ST[r.status])),r.pinned?pinIc():'');
  b.addEventListener('contextmenu',e=>showCtx(e,p.path,r));return b}
-function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,run,find,[...shut],crew]);if(sig===sideSig)return;sideSig=sig;
+/* 스택 아이콘의 대체 글자는 ::before로 그려서 버튼 텍스트(textContent)를 그대로 둔다 */
+const stkAv=k=>{const e=av(k,1);e.dataset.g=e.textContent;e.textContent='';return e};
+let linkSig='';function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,run,find,[...shut],crew]);if(sig===sideSig)return;sideSig=sig;
  const bad=crew.filter(c=>c.state&&!['ok','unknown'].includes(c.state)).length,wait=crew.some(c=>c.busy);
  const linkText=wait?'구독 확인하는 중':bad?`구독 ${bad}개 확인 필요`:'구독 4개로 실행';
- $('#link').replaceChildren(h('i',{className:'sp '+(wait?'running':bad?'attention':'done')}),h('span',{},linkText));$('#link').title=linkText;
+ /* 구독 아이콘 스택: 모델별 state와 busy가 바뀔 때만 새로 그리고 pop을 다시 튼다. 대화 선택·접기로 side()가 다시 돌 때는 그대로 둔다 */
+ const lsig=JSON.stringify(crew.map(c=>[c.cli,c.state,!!c.busy]));if(lsig!==linkSig){linkSig=lsig;
+  $('#link').replaceChildren(h('i',{className:'stk pop'+(wait?' busy':'')},...CL.map((c,i)=>{const s=crew.find(x=>x.cli===c)||{},e=stkAv(c);e.classList.add(s.busy?'r-busy':!s.state||['ok','unknown'].includes(s.state)?'r-ok':'r-warn');e.style.setProperty('--i',i);return e})),h('span',{},linkText));$('#link').title=linkText}
  const f=find.trim().toLowerCase();
  const A=P.find(p=>p.admin);
  function section(p){
@@ -381,9 +394,11 @@ function accRow(k){const v=services().find(x=>x[0]===SN[k])?.[1]||[],gh=v.find(x
  const tx=a.state==='ok'?(k==='github'?a.text+'으로 연결됨':'연결됨. '+a.text):a.state==='wait'?'브라우저에서 로그인하는 중':a.state==='fail'?a.text:a.text&&a.state==='off'&&k!=='github'?a.text:!a.state?'확인하는 중':cl?'Claude 연결로 읽기만 가능':k==='github'?(a.state==='none'?'GitHub CLI(gh)가 설치돼 있지 않음':'로그인 필요'):'연결 안 됨';
  return h('div',{className:'acct'},av(k),h('span',{className:'t'},h('b',{},SN[k]),h('small',{className:a.state==='ok'?'ok':a.state==='fail'||a.text&&a.state==='off'?'warn':''},tx),k==='github'&&['off','none'].includes(a.state)&&copyBtn(a.state==='none'?'brew install gh':'gh auth login')),
   a.state==='ok'?[h('span',{className:'st ok'},ic('check')),k!=='github'&&h('button',{className:'more',title:'연결 끊기','aria-label':SN[k]+' 연결 끊기',onclick:act(async()=>{await api('disconnect',{s:k});await checkAcc([k])})},'끊기')]:k!=='github'?h('button',{className:'pill'+(busy?'':' blue'),disabled:!a.state,onclick:link(k)},a.state==='wait'?'다시 열기':a.state==='fail'?'다시 연결':'연결'):'')}
-let plugSig='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.busy),S=services(),ok=k=>shared(S.find(x=>x[0]===SN[k])?.[1]||[])||acc[k]?.state==='ok',names=new Set(S.filter(([,v])=>shared(v)).map(x=>x[0]));AC.forEach(k=>acc[k]?.state==='ok'&&names.add(SN[k]));const no=['github','notion'].filter(k=>SN[k]&&!ok(k)).map(k=>SN[k]),n=names.size;
+let plugSig='',plugIc='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.busy),S=services(),ok=k=>shared(S.find(x=>x[0]===SN[k])?.[1]||[])||acc[k]?.state==='ok',names=new Set(S.filter(([,v])=>shared(v)).map(x=>x[0]));AC.forEach(k=>acc[k]?.state==='ok'&&names.add(SN[k]));const no=['github','notion'].filter(k=>SN[k]&&!ok(k)).map(k=>SN[k]),n=names.size;
  const plugText=wait&&!plugAt?'플러그인 확인하는 중':`플러그인 ${n}개 연결`+(no.length?`, ${no.join('와 ')} 안 됨`:n&&SN.notion?', GitHub와 Notion 포함':'');
- $('#plug').replaceChildren(h('i',{className:'sp '+(wait?'running':no.length?'attention':'done')}),h('span',{},plugText));$('#plug').title=plugText;
+ /* 플러그인 아이콘 스택: GitHub·Notion 자리를 먼저 두고(안 되면 흐리게) 연결된 계정을 4개까지. 나머지 연결 수는 +N. 같은 상태면 갈아 끼우지 않는다 */
+ const keys=Object.keys(SN),fix=['github','notion'].filter(k=>SN[k]),shown=[...fix,...keys.filter(k=>!fix.includes(k)&&ok(k))].slice(0,4),more=n-shown.filter(ok).length,psig=JSON.stringify([shown.map(k=>[k,ok(k)]),more,wait,plugText]);
+ if(psig!==plugIc){plugIc=psig;$('#plug').replaceChildren(h('i',{className:'stk'+(wait?' busy':'')},...shown.map((k,i)=>{const e=stkAv(k);if(!ok(k))e.classList.add('no');e.style.setProperty('--i',i);return e}),more>0&&h('b',{className:'more','data-n':'+'+more})),h('span',{},plugText));$('#plug').title=plugText}
  const list=$('#setupAccounts');
  if(list&&AC.length)list.replaceChildren(...AC.map(accRow));
  paintMcp();if(!$('#svcs'))return;
