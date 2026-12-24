@@ -111,19 +111,27 @@ dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .wnum{display:flex;gap:8px;align-items:baseline;font-size:13px;line-height:18px;color:var(--dim)}.wnum b{color:var(--ink);font-size:20px;line-height:24px;font-weight:700;font-variant-numeric:tabular-nums}
 .ulg{display:block;color:var(--dim);font-size:12px;line-height:16px;margin:0 0 20px}
 .ch{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:4px 0 8px}.ch b{font-size:16px}
-#chart{background:var(--side);border:1px solid var(--line);border-radius:16px;padding:12px 16px 16px;margin-bottom:20px}#chart svg{width:100%;height:auto;display:block}
-#chart .grid{stroke:var(--border);stroke-width:1}#chart .ax{fill:var(--dim);stroke:none;font-size:11px;font-weight:400;font-family:inherit}#chart .nowl{stroke:var(--hi);stroke-dasharray:2 4}
-#chart .past{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}#chart svg.draw .past{animation:draw .8s var(--e)}@keyframes draw{from{stroke-dashoffset:1}}
-#chart :is(.past,.proj,.dot){transition:opacity var(--m) var(--e)}#chart.foc :is(.past,.proj,.dot){opacity:.25}#chart.foc :is(.past,.proj,.dot).on{opacity:1}
-#chart .proj{fill:none;stroke-width:2;stroke-dasharray:6 7;stroke-linecap:round;opacity:.85;animation:flow 1.2s linear infinite}@keyframes flow{to{stroke-dashoffset:-26}}
-#chart .dot{stroke:none;animation:dotp 2s ease-in-out infinite}@keyframes dotp{50%{r:6}}
+#chart{--gl:color-mix(in srgb,var(--line) 38%,transparent);background:linear-gradient(var(--gl) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--gl) 1px,transparent 1px) 0 0/24px 24px,var(--side);border:1px solid var(--line);border-radius:16px;padding:12px 16px 16px;margin-bottom:20px;overflow:hidden}#chart svg{width:100%;max-width:100%;height:auto;display:block;fill:none;stroke:none}
+#chart svg text{stroke:none;fill:var(--ink);font-family:var(--sans);font-size:11px}#chart .grid{stroke:var(--border);stroke-width:1}#chart .ax{fill:var(--dim);font-size:11px;font-weight:400}
+#chart .nowl{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 4;opacity:.75}#chart .nowm{fill:var(--ink);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ink) 50%,transparent))}
+#chart .hub rect{fill:var(--card);stroke:var(--hi);stroke-width:1.5;filter:drop-shadow(0 0 8px color-mix(in srgb,var(--ink) 20%,transparent))}#chart .hub text{font-size:13px;font-weight:700}
+#chart .clink{stroke-width:1.6;opacity:.45}#chart .cpt{stroke-width:3.2;stroke-linecap:round;stroke-dasharray:1 19;animation:chpart 1.6s linear infinite}@keyframes chpart{to{stroke-dashoffset:-20}}
+#chart .cpop{transform-box:fill-box;transform-origin:center}#chart .cgl{opacity:.25;filter:blur(7px)}#chart .cnode.act .cgl{animation:chglow 2.4s ease-in-out infinite}@keyframes chglow{50%{opacity:.75}}#chart .cnode.dim .cpop{opacity:.45}
+#chart .crt{stroke:var(--line);stroke-width:3}#chart .carc{stroke:var(--vc);stroke-width:3;stroke-linecap:round}#chart .cpv{font-size:10px;font-weight:700}#chart .cnl{fill:var(--dim);stroke:var(--side);stroke-width:4px;stroke-linejoin:round;paint-order:stroke}
+#chart .cbox{fill:color-mix(in srgb,var(--vc) 16%,var(--card));stroke:var(--vc);stroke-width:1.5;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--vc) 55%,transparent))}#chart .cnode.blk .cbox{stroke:var(--bad);stroke-width:2;animation:chblink 1s ease-in-out infinite}@keyframes chblink{50%{stroke-opacity:.15}}
+#chart .cstat .sl{fill:var(--dim)}#chart .cstat .sv{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}#chart .cstat .ss{fill:var(--dim);font-size:12px;font-weight:500}
+#chart .lbg{fill:color-mix(in srgb,var(--card) 70%,transparent);stroke:var(--line);stroke-width:1}#chart .lnl{font-size:12px;font-weight:600}#chart .lpa{fill-opacity:.32}#chart .lpl{stroke-width:1.5;stroke-linejoin:round}#chart .lfa{opacity:.6}#chart .lfl{stroke-width:1.2;stroke-dasharray:4 4;opacity:.8}
+#chart .lbar{transform-box:fill-box;transform-origin:left center}#chart .cstp{animation:chstp .9s linear infinite}@keyframes chstp{to{transform:translateX(-8px)}}
+#chart .lchip text{font-size:10px;font-weight:700}#chart .lchip.w rect{fill:color-mix(in srgb,var(--warn) 22%,var(--side));stroke:var(--warn)}#chart .lchip.w text{fill:var(--warn)}#chart .lchip.r rect{fill:color-mix(in srgb,var(--ok) 18%,var(--side));stroke:var(--ok)}#chart .lchip.r text{fill:var(--ok)}
+#chart svg.draw .cpop{animation:chpop .5s var(--e) both}@keyframes chpop{from{transform:scale(.3);opacity:0}}#chart svg.draw .lbar{animation:chfill .8s var(--e) both}@keyframes chfill{from{transform:scaleX(0)}}
+#chart :is(.clink,.cpt,.cnode,.lane){transition:opacity var(--m) var(--e)}#chart.foc :is(.clink,.cpt,.cnode,.lane){opacity:.25}#chart.foc :is(.clink,.cpt,.cnode,.lane).on{opacity:1}
 .leg{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--dim);margin-top:8px}.leg>span{border-radius:6px;cursor:default;transition:color var(--m) var(--e)}.leg>span.on{color:var(--ink)}.leg>span:focus-visible{outline:2px solid var(--hi);outline-offset:2px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:-1px}.empty2{color:var(--dim);margin:24px 0;text-align:center}
 .role{border-top:1px solid var(--line);padding:12px 0}.rh{display:flex;gap:12px;align-items:center}.rh b{font-weight:600}.rh .more{margin-left:auto}.rx{display:block;margin:-2px 0 8px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.chip{display:inline-flex;gap:8px;align-items:center;padding:4px 12px 4px 4px;border-radius:10px;background:var(--hi);font-size:13px;line-height:18px}.chip.dim{opacity:.6}.chip small{color:var(--warn)}.arr{color:var(--dim)}.tier{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sw{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.sw input{width:18px;height:18px;accent-color:var(--blue)}
 .edr{margin-top:12px;background:var(--bg);border-radius:12px;padding:8px 12px}.eri{display:flex;gap:12px;align-items:center;padding:4px 0}.eri .n{width:18px;color:var(--dim);font-variant-numeric:tabular-nums}.eri .chips{margin:0}.ebtn{margin-left:auto;display:flex;gap:4px}.round.s{width:30px;height:30px;background:var(--hi)}.round.s svg{width:14px;height:14px}.erf{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.erf .f{width:auto;margin:0;min-width:200px}
 @media(max-width:760px){#tanks{grid-template-columns:minmax(0,1fr)}.wb{grid-template-columns:56px minmax(0,1fr) 40px;column-gap:8px}}
-@media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,.past,.proj,.dot,#prog::after{animation:none!important}.wf{transition:none!important}}
+@media(prefers-reduced-motion:reduce){#link .av,#plug .av,.rf.on svg,#chart *,#prog::after{animation:none!important}.wf{transition:none!important}}
 /* 관리자 */
 .adm .sec{height:auto;padding:0 8px 0 0;margin:0;border-radius:12px;transition:background-color var(--q)}.adm .sec:hover{background:var(--card)}.adm .nm.row.admin.on>svg:first-child,.adm .nm.row.admin:active>svg:first-child{color:var(--accent)}
 .adm .nm.row.admin,.adm .nm.row.admin:hover,.adm .nm.row.admin:active,.adm .nm.row.admin.on{background:none}
@@ -505,20 +513,52 @@ function tank(c,u){const left=u.left,lv=left==null?null:Math.max(0,Math.min(1,le
 function paintTanks(){$('#tanks').replaceChildren(...CL.map(c=>tank(c,U.usage[c])))}
 /* 범례나 선에 hover·focus하면 그 모델만 진하게. 차트를 다시 그려도 chartF로 상태를 이어 간다 */
 function chartHi(c){chartF=c;const ch=$('#chart');if(!ch)return;ch.classList.toggle('foc',!!c);ch.querySelectorAll('[data-c]').forEach(e=>e.classList.toggle('on',e.dataset.c===c))}
-function paintChart(draw){const W=640,H=200,P=[36,12,16,26],now=Date.now()/1000+skew,t0=now-86400,t1=now+86400,X=t=>P[0]+(t-t0)/(t1-t0)*(W-P[0]-P[1]),Y=v=>P[2]+(1-v)*(H-P[2]-P[3]);
- const NS='http://www.w3.org/2000/svg',el=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e},svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'구독별 남은 사용량 변화와 예상',...(draw?{class:'draw'}:{})}),hov=(e,c)=>{e.addEventListener('pointerenter',()=>chartHi(c));e.addEventListener('pointerleave',()=>chartHi(''));return e};
- for(const v of[0,.5,1]){svg.append(el('line',{x1:P[0],x2:W-P[1],y1:Y(v),y2:Y(v),class:'grid'}));const t=el('text',{x:P[0]-6,y:Y(v)+4,class:'ax','text-anchor':'end'});t.textContent=pct(v);svg.append(t)}
- [[t0,'어제 이 시각'],[now,'지금'],[t1,'내일 이 시각']].forEach(([t,l],i)=>{const x=el('text',{x:X(t),y:H-6,class:'ax','text-anchor':['start','middle','end'][i]});x.textContent=l;svg.append(x)});
- svg.append(el('line',{x1:X(now),x2:X(now),y1:P[2],y2:H-P[3],class:'nowl'}));let any=false;const leg=[];
- for(const c of CL){const u=U.usage[c],hs=u.hist.filter(p=>p[0]>=t0);if(u.left==null&&!hs.length)continue;any=true;const pts=[...hs.map(p=>[p[0],p[1]]),[now,u.left??hs.at(-1)[1]]];
-  if(pts.length>1)svg.append(hov(el('path',{d:'M'+pts.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' L'),class:'past',stroke:VC[c],pathLength:1,'data-c':c}),c));
+function paintChart(draw){const W=720,P=[104,12],now=Date.now()/1000+skew,t0=now-86400,t1=now+86400,X=t=>P[0]+(t-t0)/(t1-t0)*(W-P[0]-P[1]),rows=[],leg=[];
+ const NS='http://www.w3.org/2000/svg',el=(n,a,...k)=>{const e=document.createElementNS(NS,n);for(const x in a)e.setAttribute(x,a[x]);e.append(...k);return e},hov=(e,c)=>{e.addEventListener('pointerenter',()=>chartHi(c));e.addEventListener('pointerleave',()=>chartHi(''));return e},ph=ms=>`animation-delay:${-(Date.now()%ms)}ms`;
+ for(const c of CL){const u=U.usage[c],hs=u.hist.filter(p=>p[0]>=t0);if(u.left==null&&!hs.length)continue;const pts=[...hs.map(p=>[p[0],p[1]]),[now,u.left??hs.at(-1)[1]]];
   const rec=u.hist.filter(p=>p[0]>now-3*3600),rate=rec.length>1?Math.max(0,(rec[0][1]-rec.at(-1)[1])/Math.max(600,rec.at(-1)[0]-rec[0][0])):0,cur=u.left??1;
   const tight=u.windows.filter(w=>!w.expired&&w.reset).sort((a,b)=>a.left-b.left)[0],rs=tight?.reset&&tight.reset<t1?tight.reset:null,end=rs||t1,hit=rate>0?Math.min(end,now+cur/rate):end,fut=[[now,cur],[hit,Math.max(0,cur-rate*(hit-now))]];
   const after=Math.min(1,...u.windows.filter(w=>w!==tight&&!w.expired).map(w=>w.left));if(hit<end)fut.push([end,0]);if(rs)fut.push([rs,after],[t1,Math.max(0,after-rate*(t1-rs))]);
-  svg.append(hov(el('path',{d:'M'+fut.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' L'),class:'proj',stroke:VC[c],'data-c':c}),c));svg.append(hov(el('circle',{cx:X(now),cy:Y(cur),r:4,fill:VC[c],class:'dot','data-c':c}),c));
+  rows.push({c,u,hs,pts,rs,end,hit,fut});
   leg.push(h('span',{'data-c':c,tabIndex:0,onpointerenter:()=>chartHi(c),onpointerleave:()=>chartHi(''),onfocus:()=>chartHi(c),onblur:()=>{if(chartF===c)chartHi('')}},h('i',{style:`background:${VC[c]}`}),CN[c]+' '+(rate>0?(hit<end?`${until(hit)} 뒤 바닥`:'초기화 전까지 버팀'):'지금 속도면 여유')))}
+ const n=rows.length,any=n>0,blk=(n-1)*38+62,FH=Math.max(150,blk+16),y0=(FH-blk)/2+22,LY=FH+22,LH=26,LG=10,LB=LY+n*(LH+LG)-LG,H=LB+30,hy=y0+(n-1)*19;
+ const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'구독별 남은 사용량 흐름, 지난 하루 기록과 앞으로의 예상',...(draw?{class:'draw'}:{})}),defs=el('defs',{});svg.append(defs);
+ // 위: Swarm 허브에서 구독 노드로 이어지는 흐름도
+ const links=el('g',{}),nodes=el('g',{});svg.append(links,nodes);
+ rows.forEach(({c,u,hs},i)=>{const x=n>1?(i%2?370:300):330,y=y0+i*38,lv=u.left==null?null:Math.max(0,Math.min(1,u.left)),d=`M90 ${hy} C${(90+x-26)/2} ${hy} ${(90+x-26)/2} ${y} ${x-26} ${y}`;
+  links.append(hov(el('path',{d,class:'clink',stroke:VC[c],'data-c':c}),c));
+  if(u.active>0)links.append(hov(el('path',{d,class:'cpt',stroke:VC[c],pathLength:100,style:ph(1600),'data-c':c}),c));
+  const pv=el('text',{y:3.5,class:'cpv','text-anchor':'middle'});pv.textContent=lv==null?'—':pct(lv);const nl=el('text',{y:38,class:'cnl','text-anchor':'middle'});nl.textContent=CN[c];
+  const box=el('rect',{x:-16,y:-16,width:32,height:32,rx:9,class:'cbox'});if(u.blocked)box.setAttribute('style',ph(1000));
+  const pop=el('g',{class:'cpop',...(draw?{style:`animation-delay:${i*80}ms`}:{})},el('rect',{x:-18,y:-18,width:36,height:36,rx:10,class:'cgl',fill:VC[c],...(u.active>0?{style:ph(2400)}:{})}),el('circle',{r:22,class:'crt'}),
+   lv==null?'':el('circle',{r:22,class:'carc',pathLength:100,'stroke-dasharray':`${(lv*100).toFixed(1)} 100`,transform:'rotate(-90)'}),box,pv,nl);
+  nodes.append(hov(el('g',{class:'cnode'+(hs.length?'':' dim')+(u.active>0?' act':'')+(u.blocked?' blk':''),transform:`translate(${x} ${y})`,style:`--vc:${VC[c]}`,'data-c':c},pop),c))});
+ const hb=el('text',{x:52,y:hy+4.5,'text-anchor':'middle'});hb.textContent='Swarm';svg.append(el('g',{class:'hub'},el('rect',{x:14,y:hy-18,width:76,height:36,rx:12}),hb));
+ // 오른쪽: 큰 숫자 통계
+ const work=CL.reduce((s,c)=>s+(U.usage[c].active||0),0),most=CL.filter(c=>U.usage[c].left!=null).sort((a,b)=>U.usage[b].left-U.usage[a].left)[0],first=rows.filter(r=>r.hit<r.end).sort((a,b)=>a.hit-b.hit)[0];
+ svg.append(el('line',{x1:448,x2:448,y1:16,y2:FH-8,class:'grid'}));
+ [['작업 중',work+'개','',work?'var(--ok)':'var(--ink)'],['가장 많이 남음',most?pct(Math.max(0,Math.min(1,U.usage[most].left))):'—',most?CN[most]:'',most?VC[most]:'var(--dim)',most],
+  ['먼저 바닥',first?until(first.hit):'여유',first?CN[first.c]:'',first?'var(--warn)':'var(--ok)',first?.c]].forEach(([l,v,s,col,c],k)=>{const sy=FH/2-62+k*52;
+  const lt=el('text',{x:472,y:sy,class:'sl'});lt.textContent=l;const vt=el('text',{x:472,y:sy+28,class:'sv',style:`fill:${col}`});vt.append(v);
+  if(s){const ss=el('tspan',{class:'ss',dx:8});ss.textContent=s;vt.append(ss)}svg.append(el('g',{class:'cstat',...(c?{'data-c':c}:{})},lt,vt))});
+ // 아래: 구독별 가로 레인
+ rows.forEach(({c,pts,rs,end,hit,fut},i)=>{const ly=LY+i*(LH+LG),yb=ly+LH-2,yv=v=>(yb-Math.max(0,Math.min(1,v))*(LH-6)).toFixed(1),line=p=>p.map(q=>X(q[0]).toFixed(1)+' '+yv(q[1])).join(' L'),area=p=>`M${X(p[0][0]).toFixed(1)} ${yb} L${line(p)} L${X(p.at(-1)[0]).toFixed(1)} ${yb} Z`;
+  defs.append(el('pattern',{id:`chst-${c}`,patternUnits:'userSpaceOnUse',width:8,height:8,patternTransform:'rotate(45)'},el('g',{class:'cstp',style:ph(900)},el('rect',{width:3,height:8,fill:VC[c]}),el('rect',{x:8,width:3,height:8,fill:VC[c]}))));
+  const nm=el('text',{x:P[0]-10,y:ly+LH/2+4,class:'lnl','text-anchor':'end'});nm.textContent=CN[c];
+  const bar=el('g',{class:'lbar',...(draw?{style:`animation-delay:${120+i*110}ms`}:{})});
+  if(pts.length>1)bar.append(el('path',{d:area(pts),class:'lpa',fill:VC[c]}),el('path',{d:'M'+line(pts),class:'lpl',stroke:VC[c]}));
+  bar.append(el('path',{d:area(fut),class:'lfa',fill:`url(#chst-${c})`}),el('path',{d:'M'+line(fut),class:'lfl',stroke:VC[c]}));
+  const lane=el('g',{class:'lane','data-c':c},el('rect',{x:P[0],y:ly,width:W-P[0]-P[1],height:LH,rx:6,class:'lbg'}),nm,bar);
+  const cs=[...(hit<end?[[hit,'바닥','w']]:[]),...(rs?[[rs,'초기화','r']]:[])].map(([t,l,k])=>({l,k,w:l.length*11+12,t}));
+  let px=P[0]-2;for(const q of cs){q.cx=Math.max(px+q.w/2+4,Math.min(W-P[1]-q.w/2-2,X(q.t)));px=q.cx+q.w/2}
+  let rx=W-P[1]+2;for(const q of cs.slice().reverse()){q.cx=Math.min(q.cx,rx-q.w/2-4);rx=q.cx-q.w/2}
+  for(const{l,k,w,cx}of cs){const tx=el('text',{x:cx,y:ly+15,'text-anchor':'middle'});tx.textContent=l;
+   lane.append(el('g',{class:'lchip '+k},el('rect',{x:cx-w/2,y:ly+4,width:w,height:15,rx:7.5,'stroke-width':1}),tx))}
+  svg.append(hov(lane,c))});
+ const nx=X(now);svg.append(el('line',{x1:nx,x2:nx,y1:LY-6,y2:LB+4,class:'nowl'}),el('polygon',{points:`${nx-6},${LY-15} ${nx+6},${LY-15} ${nx},${LY-6}`,class:'nowm'}));
+ [[t0,'어제 이 시각'],[now,'지금'],[t1,'내일 이 시각']].forEach(([t,l],i)=>{const x=el('text',{x:X(t),y:H-8,class:'ax','text-anchor':['start','middle','end'][i]});x.textContent=l;svg.append(x)});
  const fc=document.activeElement?.closest?.('#chart .leg [data-c]')?.dataset.c;
- $('#chart').replaceChildren(h('div',{className:'ch'},h('b',{},'흐름과 예상'),h('small',{},'실선은 지난 하루, 점선은 최근 3시간 속도로 계속 쓸 때 예상')),any?svg:h('p',{className:'empty2'},'사용 기록이 쌓이면 여기에 그래프가 그려져'),h('div',{className:'leg'},leg));if(fc)$(`#chart .leg [data-c="${fc}"]`)?.focus();chartHi(chartF)}
+ $('#chart').replaceChildren(h('div',{className:'ch'},h('b',{},'흐름과 예상'),h('small',{},'위는 지금 남은 양과 작업 흐름, 아래 레인은 지난 하루와 최근 3시간 속도로 본 예상')),any?svg:h('p',{className:'empty2'},'사용 기록이 쌓이면 여기에 그래프가 그려져'),h('div',{className:'leg'},leg));if(fc)$(`#chart .leg [data-c="${fc}"]`)?.focus();chartHi(chartF)}
 const chip=(e,why)=>h('span',{className:'chip'+(why?' dim':'')},av(U.engines[e],1),EN[e]||e,why&&h('small',{},why));
 const saveOrder=(role,order)=>act(async()=>{U=await api('order',{role,order});editRole='';paintUsage()});
 function paintRoles(){const rows=U.roles.map(r=>{const rv=r.role==='review',flat=x=>rv?x.flat():x,ed=editRole===r.role;
