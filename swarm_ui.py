@@ -578,9 +578,18 @@ def detect_dir(repo, d, here):
 
 
 # ---------- API ----------
+def api_finish_setup(q):
+    with LOCK:
+        c = load()
+        c["setup_done"] = True
+        save(c)
+    return {"setup_done": True}
+
+
 def api_projects(q):
+    c = load()
     res = []
-    for p, conf in load()["projects"].items():
+    for p, conf in c["projects"].items():
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
         if conf.get("admin"):      # 관리자 채팅은 하나의 대화: 가장 최근 작업이 맨 앞
@@ -588,7 +597,7 @@ def api_projects(q):
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
         res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
-    return {"projects": res, "build": BUILD, "agents": agents()}
+    return {"projects": res, "build": BUILD, "agents": agents(), "setup_done": c.get("setup_done") is True}
 
 
 def api_run(q):
@@ -1453,7 +1462,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 

@@ -96,7 +96,7 @@ dialog{background:#1a1a1d;color:var(--ink);border:1px solid #3a3a40;border-radiu
 .li small.one{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}.acct{display:flex;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid var(--line)}.acct .t{flex:1}.acct b,.acct small{display:block}.acct .more{color:var(--dim);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.acct .more:hover{background:var(--hi);color:var(--ink)}
 .cli{border-top:1px solid var(--line);padding:4px 0}.cli summary{cursor:pointer;color:var(--dim);font-size:13px;line-height:18px;padding:12px 0}.cli summary:hover{color:var(--ink)}
 .actc{margin-top:12px;background:var(--card);border-radius:14px;overflow:hidden;white-space:normal;max-width:560px}.actc .li{border-top:0}.actc pre{margin:0 16px 12px}.ar{display:flex;gap:8px;align-items:center;padding:0 16px 12px;font-size:13px;line-height:18px;color:var(--dim)}.ar.ok{color:var(--ok)}.ar.bad{color:var(--bad)}.ar svg{width:16px;height:16px}.ar .pill{margin:0;font-size:15px}.ar a{color:var(--link)}.bot .tx{flex:1}
-.svc{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.svc .t{flex:1}.svc b{display:block;font-weight:600;line-height:20px}.via{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;line-height:18px;color:var(--dim)}.via .av{width:20px;height:20px;font-size:10px;border-radius:6px}#svcs{max-height:min(440px,52vh);overflow:auto;border-bottom:1px solid var(--line);margin-right:-8px;padding-right:8px}
+.svc{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.svc .t{flex:1}.svc b{display:block;font-weight:600;line-height:20px}.via{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;line-height:18px;color:var(--dim)}.via .av{width:20px;height:20px;font-size:10px;border-radius:6px}#svcs,#setupAccounts{max-height:min(440px,52vh);overflow:auto;border-bottom:1px solid var(--line);margin-right:-8px;padding-right:8px}
 /* 사용량 */
 dialog.wide{width:min(860px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 #tanks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 20px}
@@ -293,11 +293,23 @@ function side(){if(renaming)return;loadShut();const sig=JSON.stringify([P,cur,ru
 function projMenu(p){sheet(p.name,p.path,[h('div',{className:'end',style:'justify-content:flex-start;flex-wrap:wrap'},
   h('button',{className:'pill',onclick:()=>{$('#dlg').close();if(DEMO)return toast('실제 앱에서는 이 프로젝트만 새 창으로 열려');window.open('/#'+new URLSearchParams({t:T,p:p.path,solo:1}),'_blank','width=900,height=860')}},'새 창으로 열기'),
   h('button',{className:'pill',onclick:act(async()=>{$('#dlg').close();await api('remove',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true)})},'목록에서 빼기')),h('p',{style:'margin:12px 0 0'},'빼도 파일과 작업 기록은 그대로 남아.')])}
-function sheet(title,sub,kids){$('#dlg').replaceChildren(h('h2',{},title),h('p',{},sub),...kids.filter(Boolean),h('div',{className:'end'},h('button',{className:'pill',onclick:()=>$('#dlg').close()},'닫기')));if(!$('#dlg').open)$('#dlg').showModal()}
+function sheet(title,sub,kids,actions){$('#dlg').replaceChildren(h('h2',{},title),h('p',{},sub),...kids.filter(Boolean),h('div',{className:'end'},actions||h('button',{className:'pill',onclick:()=>$('#dlg').close()},'닫기')));if(!$('#dlg').open)$('#dlg').showModal()}
 /* 구독 확인: 네 개를 동시에 묻고 끝나는 대로 그 줄만 바꾼다 */
 let checked='';const rowSig={};
-function crewSheet(){sheet('내 구독','이 컴퓨터에 설치된 CLI를 로그인된 구독으로 실행해. API는 쓰지 않아.',[h('div',{id:'crew'},CL.map(c=>h('div',{className:'li',id:'cw-'+c}))),
-  h('div',{id:'again'},h('button',{className:'pill',onclick:()=>check()},'다시 확인'),h('small',{role:'status'}))]);CL.forEach(c=>delete rowSig[c]);paintCrew();check()}
+function setup(step=1){
+ const dlg=$('#dlg');
+ const finish=act(async()=>{await api('finish_setup');if(dlg.contains(skip))dlg.close()});
+ const skip=h('button',{className:'pill',onclick:finish},'건너뛰기');
+ const actions=[skip,h('button',{className:'pill blue',onclick:step===3?finish:()=>{if(!busy)setup(step+1)}},step===3?'완료':'다음')];
+ if(step===1)crewSheet(actions);
+ else if(step===2){
+  sheet('2/3 · 서비스 연결','필요한 서비스만 연결해. 연결한 계정은 모든 모델이 함께 써.',[h('div',{id:'setupAccounts'},'서비스 목록을 불러오는 중')],actions);
+  paintPlug();checkAcc()
+ }else sheet('3/3 · 설정 완료','메뉴에서 설정 다시 열기를 누르면 언제든 다시 확인할 수 있어.',[],actions);
+ dlg.scrollTop=0
+}
+function crewSheet(actions){sheet(actions?'1/3 · CLI 설치와 로그인':'내 구독',actions?'로그인이 필요하면 표시된 명령을 터미널에서 실행하고 다시 확인을 눌러줘.':'이 컴퓨터에 설치된 CLI를 로그인된 구독으로 실행해. API는 쓰지 않아.',[h('div',{id:'crew'},CL.map(c=>h('div',{className:'li',id:'cw-'+c}))),
+  h('div',{id:'again'},h('button',{className:'pill',onclick:()=>check()},'다시 확인'),h('small',{role:'status'}))],actions);CL.forEach(c=>delete rowSig[c]);paintCrew();check()}
 function paintCrew(){side();if(!$('#crew'))return;const nm={...CN,agy:'Antigravity (agy)',grok:'Grok Build'},wait=crew.some(c=>c.busy);
  for(const c of crew){const sig=JSON.stringify(c);if(rowSig[c.cli]===sig)continue;rowSig[c.cli]=sig;const good=c.state==='ok',bad=!good&&c.state!=='unknown';
   $('#cw-'+c.cli).replaceChildren(av(c.cli),h('span',{className:'t'},h('b',{},nm[c.cli]),c.job&&h('small',{},c.job),h('small',{className:c.busy?'':good?'ok':bad?'warn':''},c.busy?'로그인 확인하는 중':c.text),!c.busy&&['out','api'].includes(c.state)&&h('button',{className:'cmd',title:'명령 복사',onclick:e=>{const b=e.currentTarget;navigator.clipboard.writeText(c.login).then(()=>b.lastChild.textContent='복사됨',()=>toast('복사하지 못했어. 직접 입력해줘: '+c.login))}},h('code',{},c.login),h('span',{},'복사'))),
@@ -329,7 +341,7 @@ async function checkAcc(ids){
  if(!ids){
   if(!AC.length){
    try{const {services}=await api('accounts');Object.assign(SN,services);AC=Object.keys(services);paintPlug()}
-   catch(e){toast('계정 목록을 불러오지 못했어. '+e.message);return}
+   catch(e){const list=$('#setupAccounts');if(list)list.replaceChildren(h('button',{className:'pill',onclick:()=>checkAcc()},'다시 확인'));toast('계정 목록을 불러오지 못했어. '+e.message);return}
   }
   ids=AC
  }
@@ -341,7 +353,10 @@ function accRow(k){const v=services().find(x=>x[0]===SN[k])?.[1]||[],gh=v.find(x
  return h('div',{className:'acct'},av(k),h('span',{className:'t'},h('b',{},SN[k]),h('small',{className:a.state==='ok'?'ok':a.state==='fail'||a.text&&a.state==='off'?'warn':''},tx),k==='github'&&['off','none'].includes(a.state)&&copyBtn(a.state==='none'?'brew install gh':'gh auth login')),
   a.state==='ok'?[h('span',{className:'st ok'},ic('check')),k!=='github'&&h('button',{className:'more',title:'연결 끊기','aria-label':SN[k]+' 연결 끊기',onclick:act(async()=>{await api('disconnect',{s:k});await checkAcc([k])})},'끊기')]:k!=='github'?h('button',{className:'pill'+(busy?'':' blue'),disabled:!a.state,onclick:link(k)},a.state==='wait'?'다시 열기':a.state==='fail'?'다시 연결':'연결'):'')}
 let plugSig='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.busy),S=services(),ok=k=>shared(S.find(x=>x[0]===SN[k])?.[1]||[])||acc[k]?.state==='ok',names=new Set(S.filter(([,v])=>shared(v)).map(x=>x[0]));AC.forEach(k=>acc[k]?.state==='ok'&&names.add(SN[k]));const no=['github','notion'].filter(k=>SN[k]&&!ok(k)).map(k=>SN[k]),n=names.size;
- $('#plug').replaceChildren(h('i',{className:'sp '+(wait?'running':no.length?'attention':'done')}),wait&&!plugAt?'플러그인 확인하는 중':`플러그인 ${n}개 연결`+(no.length?`, ${no.join('와 ')} 안 됨`:n&&SN.notion?', GitHub와 Notion 포함':''));if(!$('#svcs'))return;
+ $('#plug').replaceChildren(h('i',{className:'sp '+(wait?'running':no.length?'attention':'done')}),wait&&!plugAt?'플러그인 확인하는 중':`플러그인 ${n}개 연결`+(no.length?`, ${no.join('와 ')} 안 됨`:n&&SN.notion?', GitHub와 Notion 포함':''));
+ const list=$('#setupAccounts');
+ if(list&&AC.length)list.replaceChildren(...AC.map(accRow));
+ if(!$('#svcs'))return;
  const sig=JSON.stringify([S,wait,SN,acc,SRC.map(c=>plug[c]?.err)]);if(sig===plugSig)return;plugSig=sig;const y=$('#svcs').scrollTop,rest=S.filter(([k,v])=>v.length&&!(Object.values(SN).includes(k)&&!v.some(x=>x[0]!=='gh')));
  $('#svcs').replaceChildren(...Object.keys(SN).map(accRow),
   h('details',{className:'cli',open:cliOpen,ontoggle:e=>cliOpen=e.target.open},h('summary',{},`CLI에 따로 연결된 것 ${rest.length}개`),rest.map(([k,v])=>h('div',{className:'svc'},h('span',{className:'t'},h('b',{},k),v.filter(x=>x[0]!=='gh').map(([c,st,tx])=>h('span',{className:'via'},av(c,1),h('span',{},CN[c]+' '),h('span',{className:st==='ok'?'ok':['auth','fail','wait'].includes(st)?'warn':''},tx+(st==='ok'&&c==='claude'?', 모든 모델이 읽기 가능':''))))))),
@@ -661,7 +676,8 @@ function dock(){$('#dock').hidden=!cur;const st=run&&D?D.status:'new';$('#msg').
  const ag=to.startsWith('agent:')?AG.find(a=>'agent:'+a.id===to):null;if(to.startsWith('agent:')&&!ag)to='';const c=$('#who'),v=to||'swarm';if(c.dataset.v!==v+(ag?.name||'')+(ag?.icon||'')){c.dataset.v=v+(ag?.name||'')+(ag?.icon||'');c.title='받는 대상 바꾸기';c.replaceChildren(ag?agAv(ag,1):to?av(to,1):h('span',{className:'av s test'},ic('check')),h('span',{},ag?ag.name:to?CN[to]:'Swarm'),ic('chev'))}}
 function menu(on){const m=$('#menu');m.hidden=!on;$('#who').setAttribute('aria-expanded',String(!!on));if(!on)return;const pick=v=>()=>{to=v;menu(false);dock();$('#msg').focus()};
  m.replaceChildren(h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},h('span',{className:'av s test'},ic('check')),'Swarm (알아서 지휘)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v])),...(AG.length?[h('small',{},'에이전트')]:[]),...AG.map(a=>h('button',{className:to==='agent:'+a.id?'on':'',onclick:()=>{menu(false);useAgent(a)}},agAv(a,1),a.name)),h('button',{onclick:()=>{menu(false);agentSheet()}},h('span',{className:'av s test'},ic('plus')),'에이전트 만들기'),
-  h('button',{onclick:()=>{menu(false);manageLocalAgents()}},h('span',{className:'av s test'},ic('dots')),'에이전트 관리'),...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'))}
+  h('button',{onclick:()=>{menu(false);manageLocalAgents()}},h('span',{className:'av s test'},ic('dots')),'에이전트 관리'),...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'),
+  h('button',{onclick:()=>{menu(false);setup()}},h('span',{className:'av s test'},ic('dots')),'설정 다시 열기'))}
 $('#dlg').onclick=e=>{const b=$('#dlg').getBoundingClientRect();if(e.target===$('#dlg')&&e.detail&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))$('#dlg').close()};
 $('#who').onclick=()=>{hideCtx();menu($('#menu').hidden)};$('#plus').onclick=()=>{menu(false);$('#pick').click()};
 $('#pick').onchange=e=>{attach([...e.target.files]);e.target.value=''};
@@ -693,12 +709,13 @@ $('#say').onsubmit=act(async()=>{const m=$('#msg'),text=m.value.trim(),ok=ATT.fi
  delete typed[k];m.value='';ATT.forEach(a=>a.url&&URL.revokeObjectURL(a.url));ATT=[];paintAtt();grow();stick=true;if(r.run){await load();go(cur,r.run)}else await tick(true)});
 
 /* ---------- 새로고침 ---------- */
-let B0='';async function load(){const r=await api('projects');if(B0&&r.build&&r.build!==B0){try{sessionStorage.setItem('swarm.where',JSON.stringify([cur,run]))}catch{}location.reload();return}B0=r.build||B0;AG=r.agents||[];const t={};P.forEach(p=>t[p.path]=p);P=r.projects;if(!proj()&&!solo){cur=P[0]?.path||null;run=proj()?.runs[0]?.id||null}}
-let seq=0,first=true;async function tick(){const my=++seq;try{await load();if(my!==seq)return;if(first){first=false;try{const w=JSON.parse(sessionStorage.getItem('swarm.where')||'null');sessionStorage.removeItem('swarm.where');if(w&&P.some(p=>p.path===w[0])){cur=w[0];run=w[1];document.body.classList.add('chat')}}catch{}if(cur&&run===null)run=proj()?.runs[0]?.id||null}side();
+let B0='';async function load(){const r=await api('projects');if(B0&&r.build&&r.build!==B0){try{sessionStorage.setItem('swarm.where',JSON.stringify([cur,run]))}catch{}location.reload();return}B0=r.build||B0;AG=r.agents||[];const t={};P.forEach(p=>t[p.path]=p);P=r.projects;if(!proj()&&!solo){cur=P[0]?.path||null;run=proj()?.runs[0]?.id||null}return r.setup_done}
+let seq=0,first=true;async function tick(){const my=++seq;let showSetup=false;try{const done=await load();if(my!==seq)return;if(first){first=false;showSetup=!DEMO&&!done;try{const w=JSON.parse(sessionStorage.getItem('swarm.where')||'null');sessionStorage.removeItem('swarm.where');if(w&&P.some(p=>p.path===w[0])){cur=w[0];run=w[1];document.body.classList.add('chat')}}catch{}if(cur&&run===null)run=proj()?.runs[0]?.id||null}side();
   if(!cur||!run){D=null;blank();dock();return}
   const d=await api('run',{p:cur,run});if(my!==seq)return;D=d;D.chat||=[];skew=D.now-Date.now()/1000;draw();dock();
   const l=D.chat.at(-1);if(!jumped.has(run)){jumped.add(run);D.chat.forEach(c=>c.run&&jumped.add(c.run+'>'))}else if(l?.run&&!jumped.has(l.run+'>')){jumped.add(l.run+'>');go(cur,l.run)}
- }catch(e){if(my!==seq)return;toast(e instanceof TypeError?'앱 서버가 꺼져 있어. 스웜을 다시 열어줘':e.message)}}
+ }catch(e){if(my!==seq)return;toast(e instanceof TypeError?'앱 서버가 꺼져 있어. 스웜을 다시 열어줘':e.message)}
+ finally{if(showSetup&&!$('#dlg').open)setup()}}
 $('#addp').append(ic('folder'));$('#newb').append(ic('plus'));$('#plus').append(ic('plus'));$('#send').append(ic('up'));$('#down').append(ic('down'));$('#find').prepend(ic('find'));
 $('#addp').onclick=openProject;$('#newb').onclick=()=>cur?go(cur,null):openProject();$('#link').onclick=usageSheet;$('#q').oninput=e=>{find=e.target.value;side()};
 setInterval(()=>document.querySelectorAll('[data-t0]').forEach(e=>e.textContent=dur(now()-e.dataset.t0)),1000);
