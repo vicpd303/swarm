@@ -8,15 +8,15 @@ Claude Code, Codex, Antigravity(agy), Grok Build를 이미 쓰는 구독으로 �
 
 ## 설치
 
-필요한 것: macOS 12 이상, Python 3.9 이상, git, Google Chrome(없으면 기본 브라우저), 쓰려는 CLI와 각 구독.
+필요한 것: macOS 12 이상, Python 3.9 이상, git, Xcode 명령줄 도구(빌드용, `xcode-select --install`), 쓰려는 CLI와 각 구독.
 
 ```sh
 ./build.sh install
 ```
 
-`/Applications/Swarm.app`을 열면 된다. CLI 로그인은 왼쪽 위 "구독"에서 확인한다.
+`/Applications/Swarm.app`을 열면 Swift(AppKit+WKWebView) 기본 창으로 열린다. CLI 로그인은 왼쪽 위 "구독"에서 확인한다.
 
-앱 없이 실행하기:
+앱 없이 실행하기(개발용):
 
 ```sh
 python3 swarm_ui.py ~/code/my-app
@@ -59,7 +59,7 @@ python3 swarm_ui.py ~/code/my-app
 | `accounts.py` | 서비스 로그인(OAuth)과 MCP 호출 |
 | `quota.py` | 구독별 남은 사용량 기록과 모델 순서 조정 |
 | `selfcheck.py` | 관리자 채팅이 Swarm을 고칠 때 쓰는 자체 검사 |
-| `mac/` | 앱 정보, 실행 스크립트, 아이콘 |
+| `mac/` | Swift 앱 소스(`Swarm.swift`), 앱 정보, 아이콘, 예전 실행 스크립트(`swarm`, 번들에는 안 들어감) |
 
 프로젝트 목록은 `~/.swarm-ui.json`, 실행 기록은 각 저장소 옆 `<저장소>-swarm/`에 남는다.
 
