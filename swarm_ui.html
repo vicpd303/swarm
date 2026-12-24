@@ -96,6 +96,7 @@ dialog{background:#1a1a1d;color:var(--ink);border:1px solid #3a3a40;border-radiu
 #link i,#plug i{margin-top:5px}#link,#plug{display:flex;align-items:flex-start!important;gap:8px;align-items:center;margin-top:4px;color:var(--dim);font-size:13px;line-height:18px}#plug:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .li small.one{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}.acct{display:flex;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid var(--line)}.acct .t{flex:1}.acct b,.acct small{display:block}.acct .more{color:var(--dim);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.acct .more:hover{background:var(--hi);color:var(--ink)}
 .cli{border-top:1px solid var(--line);padding:4px 0}.cli summary{cursor:pointer;color:var(--dim);font-size:13px;line-height:18px;padding:12px 0}.cli summary:hover{color:var(--ink)}
+.mcpc{padding:12px 0;border-top:1px solid var(--line)}.mcpc>b{display:flex;gap:8px;align-items:center;font-weight:600}.mcpc>b small{font-weight:400;color:var(--dim)}.mcpl{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.mcpl>span{display:inline-flex;gap:6px;align-items:center;background:var(--card);border-radius:10px;padding:2px 4px 2px 10px;font-size:13px;line-height:24px}.mcpl>small{color:var(--dim);font-size:13px}.mcpf{display:flex;gap:8px;align-items:center}.mcpf .f{margin:0;min-height:34px;padding:4px 10px;font-size:13px}.mcpf .f:first-child{width:28%;flex:none}.mcpf .pill{margin:0;flex:none}#mcpout{margin-top:12px}
 .actc{margin-top:12px;background:var(--card);border-radius:14px;overflow:hidden;white-space:normal;max-width:560px}.actc .li{border-top:0}.actc pre{margin:0 16px 12px}.ar{display:flex;gap:8px;align-items:center;padding:0 16px 12px;font-size:13px;line-height:18px;color:var(--dim)}.ar.ok{color:var(--ok)}.ar.bad{color:var(--bad)}.ar svg{width:16px;height:16px}.ar .pill{margin:0;font-size:15px}.ar a{color:var(--link)}.bot .tx{flex:1}
 .svc{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.svc .t{flex:1}.svc b{display:block;font-weight:600;line-height:20px}.via{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;line-height:18px;color:var(--dim)}.via .av{width:20px;height:20px;font-size:10px;border-radius:6px}#svcs,#setupAccounts{max-height:min(440px,52vh);overflow:auto;border-bottom:1px solid var(--line);margin-right:-8px;padding-right:8px}
 /* 사용량 */
@@ -363,7 +364,7 @@ let plugSig='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.busy),S=serv
  $('#plug').replaceChildren(h('i',{className:'sp '+(wait?'running':no.length?'attention':'done')}),wait&&!plugAt?'플러그인 확인하는 중':`플러그인 ${n}개 연결`+(no.length?`, ${no.join('와 ')} 안 됨`:n&&SN.notion?', GitHub와 Notion 포함':''));
  const list=$('#setupAccounts');
  if(list&&AC.length)list.replaceChildren(...AC.map(accRow));
- if(!$('#svcs'))return;
+ paintMcp();if(!$('#svcs'))return;
  const sig=JSON.stringify([S,wait,SN,acc,SRC.map(c=>plug[c]?.err)]);if(sig===plugSig)return;plugSig=sig;const y=$('#svcs').scrollTop,rest=S.filter(([k,v])=>v.length&&!(Object.values(SN).includes(k)&&!v.some(x=>x[0]!=='gh')));
  $('#svcs').replaceChildren(...Object.keys(SN).map(accRow),
   h('details',{className:'cli',open:cliOpen,ontoggle:e=>cliOpen=e.target.open},h('summary',{},`CLI에 따로 연결된 것 ${rest.length}개`),rest.map(([k,v])=>h('div',{className:'svc'},h('span',{className:'t'},h('b',{},k),v.filter(x=>x[0]!=='gh').map(([c,st,tx])=>h('span',{className:'via'},av(c,1),h('span',{},CN[c]+' '),h('span',{className:st==='ok'?'ok':['auth','fail','wait'].includes(st)?'warn':''},tx+(st==='ok'&&c==='claude'?', 모든 모델이 읽기 가능':''))))))),
@@ -372,9 +373,27 @@ let plugSig='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.busy),S=serv
 let cliOpen=false;
 async function checkPlug(quiet){checkAcc();const p=cur;plugP=p;await Promise.all(SRC.map(async c=>{const o=plug[c]||={items:[]};if(o.asking)return;o.asking=true;if(!quiet){o.busy=true;paintPlug()}
   let x;try{x=await api('plugins',p?{cli:c,p}:{cli:c})}catch{x={items:o.items,err:'x'}}
-  plugAt=new Date().toLocaleTimeString('ko-KR');plug[c]={items:x.items,err:x.err};paintPlug()}))}
-function plugSheet(){sheet('플러그인','계정을 한 번 연결하면 모든 모델이 같이 써. 채팅으로 노션에 정리하거나 이슈, PR을 만들라고 시킬 수도 있어. 밖에 쓰는 일은 내용을 보여주고 네가 누르면 실행돼.',[h('div',{id:'svcs'}),h('div',{id:'pagain',style:'display:flex;gap:12px;align-items:center;margin-top:16px'},h('button',{className:'pill',onclick:()=>checkPlug()},'다시 확인'),h('small',{role:'status'}))]);plugSig='';paintPlug();checkPlug()}
+  plugAt=new Date().toLocaleTimeString('ko-KR');plug[c]={items:x.items,err:x.err,mcp:x.mcp||o.mcp};paintPlug()}))}
+function plugSheet(){sheet('플러그인','계정을 한 번 연결하면 모든 모델이 같이 써. 채팅으로 노션에 정리하거나 이슈, PR을 만들라고 시킬 수도 있어. 밖에 쓰는 일은 내용을 보여주고 네가 누르면 실행돼.',[h('div',{id:'svcs'}),mcpBox(),h('div',{id:'pagain',style:'display:flex;gap:12px;align-items:center;margin-top:16px'},h('button',{className:'pill',onclick:()=>checkPlug()},'다시 확인'),h('small',{role:'status'}))]);plugSig='';mcpSig='';paintPlug();checkPlug()}
 setInterval(()=>{if($('#dlg').open&&$('#svcs')&&!document.hidden)checkPlug(true)},15000);
+/* CLI별 MCP 추가·삭제. 입력 칸은 15초마다 다시 그리는 #svcs 밖에 둬서 지워지지 않는다. 결과는 아래 pre에 보여주고 목록을 다시 읽는다 */
+const MCPN=/^[A-Za-z0-9_][A-Za-z0-9_-]*$/;let mcpSig='';
+function mcpOut(t){const o=$('#mcpout');if(o){o.hidden=false;o.textContent=t}}
+async function mcpDo(name,body){mcpOut('실행하는 중…');let r;try{r=await api(name,{...body,...(cur?{p:cur}:{})})}catch(e){mcpOut('거절됨: '+e.message);return false}
+ mcpOut([r.ok?'성공':r.disabled?'사용할 수 없음: '+r.why:'실패',r.out,r.disabled?'':r.err].filter(Boolean).join('\n'));if(r.ok){plugSig='';mcpSig='';checkPlug()}return r.ok}
+function mcpBox(){return h('details',{className:'cli',id:'mcpman'},h('summary',{},'CLI별 MCP 추가·삭제'),...CL.map(c=>{
+  const nm=h('input',{className:'f',placeholder:'이름',autocomplete:'off',spellcheck:false,'aria-label':CN[c]+' MCP 이름'}),
+   tg=h('input',{className:'f',placeholder:'명령 (npx -y 서버 …) 또는 https:// URL',autocomplete:'off',spellcheck:false,'aria-label':CN[c]+' MCP 명령 또는 URL'});
+  const add=act(async()=>{const n=nm.value.trim(),t=tg.value.trim();if(!MCPN.test(n))return mcpOut('이름은 영문, 숫자, -, _만 쓸 수 있어');if(!t)return mcpOut('명령이나 URL을 입력해줘');
+   if(await mcpDo('mcp_add',{cli:c,name:n,.../^[a-z]+:\/\//i.test(t)?{url:t}:{command:t}})){nm.value='';tg.value=''}});
+  return h('div',{className:'mcpc','data-cli':c},h('b',{},av(c,1),CN[c],h('small',{})),h('div',{className:'mcpl'}),h('form',{className:'mcpf',onsubmit:add},nm,tg,h('button',{className:'pill'},'추가')))}),
+ h('pre',{id:'mcpout',hidden:true,role:'status'}))}
+function paintMcp(){const box=$('#mcpman');if(!box)return;const sig=JSON.stringify(CL.map(c=>[plug[c]?.items,plug[c]?.mcp,plug[c]?.err]));if(sig===mcpSig)return;mcpSig=sig;
+ for(const c of CL){const el=box.querySelector(`[data-cli="${c}"]`),o=plug[c]||{},m=o.mcp,names=[...new Set((o.items||[]).map(x=>x[0]))];
+  const why=!m?(o.err?'확인 실패':'확인하는 중'):!m.add||!m.remove?m.why:'';
+  el.querySelector('b small').textContent=why?'· '+why:m.url?'':'· URL 추가는 지원하지 않음';
+  el.querySelectorAll('.mcpf input,.mcpf button').forEach(x=>{x.disabled=!m?.add;x.title=m?.add?'':why});
+  el.querySelector('.mcpl').replaceChildren(...names.length?names.map(n=>h('span',{},n,MCPN.test(n)?h('button',{className:'more',disabled:!m?.remove,title:m?.remove?'삭제':why,'aria-label':`${CN[c]}에서 ${n} 삭제`,onclick:act(async()=>{await mcpDo('mcp_remove',{cli:c,name:n})})},'삭제'):'')):[h('small',{},'연결된 MCP 없음')])}}
 $('#plug').onclick=plugSheet;
 
 /* ---------- 구독과 사용량: 물통(남은 양), 그래프(흐름과 예상), 모델 순서 ---------- */
