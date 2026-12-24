@@ -87,10 +87,10 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--hi);border
 .stk{display:flex;align-items:center;flex:none;height:20px;padding-left:2px}
 #link .av,#plug .av{width:16px;height:16px;border-radius:50%;font-size:7px;letter-spacing:-.04em;background-size:78%;--rc:var(--side);box-shadow:0 0 0 2px var(--rc)}#link .av+.av,#plug .av+.av{margin-left:-4px}#link .av::before,#plug .av::before{content:attr(data-g)}
 #link .av.r-ok{--rc:var(--ok)}#link .av.r-busy{--rc:var(--link)}#link .av.r-warn{--rc:var(--warn)}#plug .av.no{--o:.4;opacity:.4}
-#plug .stk .more{margin-left:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--hi);color:var(--ink);font-size:10px;line-height:16px;font-weight:600;text-align:center}#plug .stk .more::before{content:attr(data-n)}
+#plug .stk .cnt{margin-left:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--hi);color:var(--ink);font-size:10px;line-height:16px;font-weight:600;text-align:center}#plug .stk .cnt::before{content:attr(data-n)}
 #link .stk.pop .av{animation:stkpop .4s var(--in) calc(var(--i)*60ms) both}
-#link .stk.busy .av,#plug .stk.busy .av{animation:stkb 2.4s ease-in-out calc(var(--i)*.4s) infinite}
-#link .stk.busy.pop .av{animation:stkpop .4s var(--in) calc(var(--i)*60ms) both,stkb 2.4s ease-in-out calc(var(--i)*.4s + .4s) infinite}
+#link .stk.wait .av,#plug .stk.wait .av{animation:stkb 2.4s ease-in-out calc(var(--i)*.4s) infinite}
+#link .stk.wait.pop .av{animation:stkpop .4s var(--in) calc(var(--i)*60ms) both,stkb 2.4s ease-in-out calc(var(--i)*.4s + .4s) infinite}
 @keyframes stkpop{from{transform:scale(.3);opacity:0}60%{transform:scale(1.15);opacity:1}}@keyframes stkb{0%,50%,100%{opacity:var(--o,1)}25%{opacity:calc(var(--o,1)*.35)}}
 .li small.one{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}.acct{display:flex;gap:12px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid var(--line)}.acct .t{flex:1}.acct b,.acct small{display:block}.acct .more{color:var(--dim);font-size:13px;min-height:32px;padding:0 8px;border-radius:8px}.acct .more:hover{background:var(--hi);color:var(--ink)}
 .cli{border-top:1px solid var(--line);padding:4px 0}.cli summary{cursor:pointer;color:var(--dim);font-size:13px;line-height:18px;padding:12px 0}.cli summary:hover{color:var(--ink)}
@@ -315,7 +315,7 @@ let linkSig='';function side(){if(renaming)return;loadShut();const sig=JSON.stri
  const linkText=wait?'구독 확인하는 중':bad?`구독 ${bad}개 확인 필요`:'구독 4개로 실행';
  /* 구독 아이콘 스택: 모델별 state와 busy가 바뀔 때만 새로 그리고 pop을 다시 튼다. 대화 선택·접기로 side()가 다시 돌 때는 그대로 둔다 */
  const lsig=JSON.stringify(crew.map(c=>[c.cli,c.state,!!c.busy]));if(lsig!==linkSig){linkSig=lsig;
-  $('#link').replaceChildren(h('i',{className:'stk pop'+(wait?' busy':'')},...CL.map((c,i)=>{const s=crew.find(x=>x.cli===c)||{},e=stkAv(c);e.classList.add(s.busy?'r-busy':!s.state||['ok','unknown'].includes(s.state)?'r-ok':'r-warn');e.style.setProperty('--i',i);return e})),h('span',{},linkText));$('#link').title=linkText}
+  $('#link').replaceChildren(h('i',{className:'stk pop'+(wait?' wait':'')},...CL.map((c,i)=>{const s=crew.find(x=>x.cli===c)||{},e=stkAv(c);e.classList.add(s.busy?'r-busy':!s.state||['ok','unknown'].includes(s.state)?'r-ok':'r-warn');e.style.setProperty('--i',i);return e})),h('span',{},linkText));$('#link').title=linkText}
  const f=find.trim().toLowerCase();
  const A=P.find(p=>p.admin);
  function section(p){
@@ -398,7 +398,7 @@ let plugSig='',plugIc='';function paintPlug(){const wait=SRC.some(c=>plug[c]?.bu
  const plugText=wait&&!plugAt?'플러그인 확인하는 중':`플러그인 ${n}개 연결`+(no.length?`, ${no.join('와 ')} 안 됨`:n&&SN.notion?', GitHub와 Notion 포함':'');
  /* 플러그인 아이콘 스택: GitHub·Notion 자리를 먼저 두고(안 되면 흐리게) 연결된 계정을 4개까지. 나머지 연결 수는 +N. 같은 상태면 갈아 끼우지 않는다 */
  const keys=Object.keys(SN),fix=['github','notion'].filter(k=>SN[k]),shown=[...fix,...keys.filter(k=>!fix.includes(k)&&ok(k))].slice(0,4),more=n-shown.filter(ok).length,psig=JSON.stringify([shown.map(k=>[k,ok(k)]),more,wait,plugText]);
- if(psig!==plugIc){plugIc=psig;$('#plug').replaceChildren(h('i',{className:'stk'+(wait?' busy':'')},...shown.map((k,i)=>{const e=stkAv(k);if(!ok(k))e.classList.add('no');e.style.setProperty('--i',i);return e}),more>0&&h('b',{className:'more','data-n':'+'+more})),h('span',{},plugText));$('#plug').title=plugText}
+ if(psig!==plugIc){plugIc=psig;$('#plug').replaceChildren(h('i',{className:'stk'+(wait?' wait':'')},...shown.map((k,i)=>{const e=stkAv(k);if(!ok(k))e.classList.add('no');e.style.setProperty('--i',i);return e}),more>0&&h('b',{className:'cnt','data-n':'+'+more})),h('span',{},plugText));$('#plug').title=plugText}
  const list=$('#setupAccounts');
  if(list&&AC.length)list.replaceChildren(...AC.map(accRow));
  paintMcp();if(!$('#svcs'))return;
