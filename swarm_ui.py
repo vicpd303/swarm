@@ -864,15 +864,25 @@ def api_crew(q):
     c = q.get("cli")
     if c not in swarm.CLIS:
         raise Bad("모르는 CLI")
+    login = None
     try:
         state, text = swarm.subscription(c, True)
+        login = state      # models로 바꾸기 전의 로그인 상태를 저장한다
         if c == "agy" and state in ("ok", "unknown"):      # 모델 이름이 바뀌면 호출이 전부 실패하므로 미리 알려준다
             have = swarm.sh(["agy", "models"], Path.home(), timeout=30, env=swarm.clean_env())[1].split()
             gone = [m for a, m in swarm.ENGINES.values() if a == "agy" and m not in have]
             if have and gone:
                 state, text = "models", "쓸 수 없는 모델: " + ", ".join(gone)
     except (swarm.SwarmError, OSError, subprocess.TimeoutExpired):
-        state, text = "unknown", "응답이 없어서 확인하지 못함"
+        state, text, login = "unknown", "응답이 없어서 확인하지 못함", None
+    if login in ("ok", "api", "out", "missing"):      # 확인하지 못했으면 이전 값을 그대로 둔다
+        with LOCK:
+            conf = load()
+            subs = conf.get("subs")
+            if not isinstance(subs, dict):
+                subs = conf["subs"] = {}
+            subs[c] = login
+            save(conf)
     return {"cli": c, "job": JOB[c], "login": swarm.LOGIN[c], "state": state, "text": text}
 
 
