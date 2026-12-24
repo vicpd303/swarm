@@ -568,10 +568,14 @@ def ask_tiers(engines, *a, **kw):
 
 # ---------- 계획 검증 ----------
 def norm(p):
-    p = p.strip()
+    """계획의 경로 하나. [id], (group), [...slug] 같은 Next.js 폴더 이름은 그대로 쓰고,
+    *나 ? 같은 와일드카드가 있으면 그 앞까지의 폴더로 줄인다(예: src/**/*.ts -> src)."""
+    p = p.strip().removeprefix("./")
     parts = Path(p).parts
-    if not p or p.startswith("/") or ".." in parts or not parts or parts[0] == ".git" or re.search(r"[*?\[]", p):
-        raise SwarmError(f"paths는 저장소 기준 파일/폴더여야 함(와일드카드 불가): {p!r}")
+    if any(re.search(r"[*?]", x) for x in parts):
+        parts = parts[:next(i for i, x in enumerate(parts) if re.search(r"[*?]", x))]
+    if not p or p.startswith("/") or ".." in parts or not parts or parts[0] == ".git":
+        raise SwarmError(f"paths는 저장소 기준 파일/폴더여야 함: {p!r}")
     return "/".join(parts)
 
 
@@ -597,7 +601,15 @@ def validate(plan, builders=tuple(ENGINES)):
                 raise SwarmError(f"{t['id']}: 없는 작업에 의존함")
             if not t["paths"] or not t["goal"]:
                 raise SwarmError(f"{t['id']}: goal/paths가 비었음")
-            t["paths"] = [norm(p) for p in t["paths"]]
+            good = []
+            for p in t["paths"]:      # 잘못된 경로 하나 때문에 계획 전체를 버리지 않는다
+                try:
+                    good.append(norm(p))
+                except SwarmError:
+                    pass
+            if not good:
+                raise SwarmError(f"{t.get('id')}: 쓸 수 있는 경로가 없음 {t['paths']!r}")
+            t["paths"] = list(dict.fromkeys(good))
             t["acceptance"]
     except (KeyError, TypeError, AttributeError) as e:
         raise SwarmError(f"계획 형식 오류: {e!r}")
@@ -834,7 +846,7 @@ def cmd_plan(args, repo):
 - 작업은 꼭 필요한 만큼만(1개도 좋음, 최대 {args.max_tasks}개).
 - id: 소문자/숫자/하이픈.
 - owner: astra(기본, 약 70%) 또는 opus(약 30%: 동시성, 보안, 큰 설계 변경처럼 가장 까다로운 작업).
-- paths: 수정할 파일이나 폴더. 와일드카드 금지. 새 파일과 테스트 파일도 포함. 병렬 작업끼리 겹치지 않게.
+- paths: 수정할 파일이나 폴더. 와일드카드(*, ?) 대신 폴더로. [id] 같은 실제 폴더 이름은 그대로. 새 파일과 테스트 파일도 포함. 병렬 작업끼리 겹치지 않게.
 - 공유 인터페이스는 선행 작업으로 빼고 depends_on으로 연결.
 - acceptance: 테스트로 확인할 수 있는 조건.
 - 모든 작업은 파일을 바꿔야 끝난다. 점검이나 조사만 부탁한 목표라면 찾은 내용을 근거와 함께 마크다운 보고서 파일로 남기는 작업으로 만들고, 부탁하지 않은 코드 수정은 넣지 마.
