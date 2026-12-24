@@ -590,7 +590,7 @@ def api_projects(q):
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
-        res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
+        res.append({"path": p, "name": conf.get("title") or repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
     return {"projects": res, "build": BUILD, "agents": agents(), "setup_done": c.get("setup_done") is True}
 
@@ -1681,6 +1681,55 @@ def delete_one(repo, root):
     shutil.rmtree(real)
 
 
+def api_project_rename(q):
+    """화면에 보이는 프로젝트 이름만 바꾼다. 폴더 이름은 그대로."""
+    project(q)
+    p = q["p"]
+    name = str(q.get("name") or "").strip()
+    if not name:
+        raise Bad("이름이 비어 있음")
+    name = name[:200]
+    with LOCK:
+        c = load()
+        if p not in c["projects"]:
+            raise Bad("등록되지 않은 프로젝트")
+        c["projects"][p]["title"] = name
+        save(c)
+    return {"name": name}
+
+
+def api_project_delete(q):
+    """프로젝트의 작업 폴더(<repo>-swarm)와 swarm 브랜치를 지우고 목록에서 뺀다. 저장소 폴더는 절대 지우지 않는다."""
+    p = q.get("p", "")
+    with LOCK:      # RLock이라 안에서 다시 잡아도 막히지 않는다. api_start/autogo와 엇갈리지 않게 확인부터 삭제까지 한 번에
+        c = load()
+        if p not in c["projects"]:
+            raise Bad("등록되지 않은 프로젝트")
+        if c["projects"][p].get("admin"):
+            raise Bad("Swarm 자신의 프로젝트는 지울 수 없어")
+        repo = Path(p)
+        d = runs_dir(repo)
+        if d.is_dir():
+            roots = [x for x in d.iterdir() if x.is_dir() and not x.is_symlink()]
+            if any(alive(r) or str(r) in CHATTING for r in roots):
+                raise Bad("실행 중인 작업이 있어서 지울 수 없어")
+            real, top = d.resolve(), repo.resolve()
+            if (real.parent != top.parent or real.name != f"{top.name}-swarm" or real == top or real in top.parents
+                    or d.is_symlink()):
+                raise Bad("잘못된 작업 폴더 경로")
+            for r in roots:
+                delete_one(repo, r)
+            try:
+                swarm.git(repo, "worktree", "prune", check=False)
+            except Exception:
+                pass
+            shutil.rmtree(real)
+        c = load()
+        c["projects"].pop(p, None)
+        save(c)
+    return {"deleted": p}
+
+
 def api_quit(q):
     if CHATTING:
         raise Bad("답하는 중")
@@ -1691,7 +1740,8 @@ def api_quit(q):
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
 POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "mcp_add": api_mcp_add, "mcp_remove": api_mcp_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "chat_cancel": api_chat_cancel, "quit": api_quit,
-        "rename": api_rename, "pin": api_pin, "delete": api_delete}
+        "rename": api_rename, "pin": api_pin, "delete": api_delete,
+        "project_rename": api_project_rename, "project_delete": api_project_delete}
 
 
 class Handler(BaseHTTPRequestHandler):
