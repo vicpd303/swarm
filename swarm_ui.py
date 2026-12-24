@@ -588,7 +588,7 @@ def api_projects(q):
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
         res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
-    return {"projects": res, "build": BUILD}
+    return {"projects": res, "build": BUILD, "agents": agents()}
 
 
 def api_run(q):
@@ -759,6 +759,72 @@ def summary(root, ev, st):
 
 
 WHO = {"claude": "opus", "codex": "astra", "agy": "neon", "grok": "grok"}
+
+
+# ---------- 에이전트: 이름, 아이콘, 모델, 지시를 저장해 두고 끌어다 쓰는 역할 ----------
+def agents():
+    a = load().get("agents")
+    return a if isinstance(a, list) else []
+
+
+def agent_of(to):
+    if isinstance(to, str) and to.startswith("agent:"):
+        return next((a for a in agents() if a.get("id") == to[6:]), None)
+    return None
+
+
+def engines_for(to):
+    a = agent_of(to)
+    if a:
+        return [a["model"]] + [e for e in swarm.tiers("plan") if e != a["model"]] if a.get("model") in swarm.ENGINES else swarm.tiers("plan")
+    return [WHO[to]] if to in WHO else swarm.tiers("plan")
+
+
+def agent_note(to):
+    a = agent_of(to)
+    return "" if not a else f"\n\n[이번 요청은 '{a['name']}' 에이전트에게 왔어. 이 역할과 지시를 따라]\n{a.get('prompt') or '(지시 없음)'}"
+
+
+def api_agent_save(q):
+    name = str(q.get("name", "")).strip()[:40]
+    if not name:
+        raise Bad("이름을 입력할 것")
+    model = q.get("model") if q.get("model") in swarm.ENGINES else ""
+    icon = str(q.get("icon", "")).strip()[:4] or name[:1]
+    color = q.get("color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(q.get("color", ""))) else "#6c9bff"
+    with LOCK:
+        c = load()
+        lst = c.setdefault("agents", [])
+        aid = str(q.get("id") or "")
+        a = next((x for x in lst if x.get("id") == aid), None)
+        if not a:
+            if len(lst) >= 24:
+                raise Bad("에이전트는 24개까지")
+            a = {"id": secrets.token_hex(4)}
+            lst.append(a)
+        a.update(name=name, icon=icon, color=color, model=model, prompt=str(q.get("prompt", ""))[:4000])
+        if isinstance(q.get("order"), list):      # 끌어서 순서 바꾸기
+            pos = {k: i for i, k in enumerate(q["order"])}
+            lst.sort(key=lambda x: pos.get(x["id"], 999))
+        save(c)
+    return {"agents": agents(), "id": a["id"]}
+
+
+def api_agent_order(q):
+    with LOCK:
+        c = load()
+        pos = {k: i for i, k in enumerate(q.get("order") or [])}
+        c.setdefault("agents", []).sort(key=lambda x: pos.get(x.get("id"), 999))
+        save(c)
+    return {"agents": agents()}
+
+
+def api_agent_delete(q):
+    with LOCK:
+        c = load()
+        c["agents"] = [a for a in c.get("agents", []) if a.get("id") != q.get("id")]
+        save(c)
+    return {"agents": agents()}
 JOB = {"claude": "계획, 리뷰", "codex": "구현", "agy": "수정, 보조 리뷰", "grok": "정찰"}
 
 
@@ -980,6 +1046,8 @@ def say_with(root, r, by, **kw):
         kw["did"] = "; ".join(filter(None, [kw.get("did"), f"제안 {len(bad)}개는 쓸 수 없어서 뺐어: {bad[0]}"]))
     if acts:
         kw["actions"] = acts
+    if r.get("agent"):
+        kw["agent"] = r["agent"]
     m = say(root, "bot", r["reply"], by=by, **kw)
     if acts and swarm.full():      # 모든 권한 위임: 제안을 바로 실행
         repo = root.parent.parent / root.parent.name[:-len("-swarm")]
@@ -1118,7 +1186,7 @@ def edit_plan(repo, root, text, to):
 {said}
 </chat>"""
     err = ""
-    for e in [WHO[to]] if to in WHO else swarm.tiers("plan"):
+    for e in engines_for(to):
         try:
             (root / "logs").mkdir(exist_ok=True)
             new = swarm.call(e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
@@ -1162,7 +1230,8 @@ def changes(a, b):
 
 
 def answer(repo, root, text, to, edit=False):
-    engines = [WHO[to]] if to in WHO else swarm.tiers("plan")
+    engines = engines_for(to)
+    ag = agent_of(to)
     by = "claude"
     try:
         ev = events(root)
@@ -1192,7 +1261,7 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
 </progress>
 <chat>
 {said}
-</chat>"""
+</chat>""" + agent_note(to)
         cwd, err, r = swarm.based_on(repo, f"swarm/{root.name}/integration"), "", None
         for e in engines:
             by = swarm.ENGINES[e][0]
@@ -1206,7 +1275,11 @@ change면 프로그램이 이렇게 처리해: {does}. 네가 직접 했다고 �
         if not r:
             return say(root, "bot", f"답을 받지 못했어. {err}", bad=True)
         want = str(r.get("instruction") or "").strip() or text
+        if ag and ag.get("prompt"):      # 작업으로 이어져도 에이전트의 지시가 계획과 구현까지 따라가게
+            want += f"\n\n['{ag['name']}' 에이전트의 지시]\n{ag['prompt']}"
         if r["kind"] == "answer":
+            if ag:
+                r = {**r, "agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}}
             return say_with(root, r, by)
         change(repo, root, r["reply"], want, str(r.get("task") or ""), by)
     except Exception as x:
@@ -1284,7 +1357,9 @@ def api_chat(q):
             swarm.validate(json.loads(json.dumps(q["plan"])))
             put_plan(root, q["plan"])
         files = take_files(root, q.get("files"))
-        say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}))
+        ag = agent_of(q.get("to"))
+        say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}),
+            **({"agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}} if ag else {}))
         text += files_note(files)
     except BaseException:
         CHATTING.discard(str(root))
@@ -1376,7 +1451,7 @@ def api_quit(q):
 
 SERVER = []
 GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
-POST = {"upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
+POST = {"agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "remove": api_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "quit": api_quit,
         "rename": api_rename, "pin": api_pin, "delete": api_delete}
 
 
