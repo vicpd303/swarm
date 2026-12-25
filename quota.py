@@ -7,8 +7,15 @@
 - Grok: 남은 양을 알려주는 명령이 없다. 스웜이 쓴 횟수와 한도 오류만 기록한다
 자격 증명은 읽지 않는다.
 """
-import contextlib, fcntl, json, os, re, select, shutil, subprocess, threading, time
+import contextlib, json, os, queue, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
+
+if sys.platform == "win32":
+    import msvcrt
+    fcntl = None
+else:
+    import fcntl
+    msvcrt = None
 
 STORE = Path.home() / ".swarm-quota.json"
 VENDORS = ("claude", "codex", "agy", "grok")
@@ -28,16 +35,34 @@ def _read():
 def _locked():
     """여러 실행이 동시에 쓰므로 한 번에 하나만."""
     fd = os.open(str(STORE) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    locked, m = False, None
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if sys.platform == "win32":
+            m = msvcrt if msvcrt is not None else __import__("msvcrt")
+            if os.fstat(fd).st_size == 0:
+                try:
+                    os.write(fd, b"\x00")
+                except OSError:
+                    pass
+            os.lseek(fd, 0, os.SEEK_SET)
+            m.locking(fd, m.LK_LOCK, 1)
+            locked = True
+        else:
+            f = fcntl if fcntl is not None else __import__("fcntl")
+            f.flock(fd, f.LOCK_EX)
         d = _read()
         yield d
         t = str(STORE) + ".tmp"
-        with os.fdopen(os.open(t, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump(d, f)
+        with os.fdopen(os.open(t, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fp:
+            json.dump(d, fp)
         os.replace(t, STORE)
     finally:
-        os.close(fd)
+        try:
+            if locked:
+                os.lseek(fd, 0, os.SEEK_SET)
+                m.locking(fd, m.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
 
 
 def _v(d, v):
@@ -186,33 +211,62 @@ def _codex_windows(res):
     return win
 
 
-def probe_codex(force=False):
+def _popen_kw():
+    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if sys.platform == "win32" else {}
+
+
+def probe_codex(force=False, timeout=20):
     """codex app-server에 남은 한도만 물어본다(모델 호출 없음, 인증 파일은 codex가 직접 읽음). 1분에 한 번만."""
+    exe = shutil.which("codex")
     v = _read().get("codex", {})
-    if not shutil.which("codex") or (not force and time.time() - v.get("probed", 0) < 60):
+    if not exe or (not force and time.time() - v.get("probed", 0) < 60):
         return
     with _locked() as d:
         _v(d, "codex")["probed"] = time.time()
     try:
-        p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                             env={k: x for k, x in os.environ.items() if not re.search(r"OPENAI.*KEY", k)})
+        p = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             text=True, encoding="utf-8", errors="replace",
+                             env={k: x for k, x in os.environ.items() if not re.search(r"OPENAI.*KEY", k)},
+                             **_popen_kw())
     except OSError:
         return
+    q = queue.Queue()
+
+    def reader():
+        try:
+            while p.stdout is not None:
+                line = p.stdout.readline()
+                if not line:
+                    break
+                q.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            q.put(None)
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
     try:
         def send(m):
-            p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+            p.stdin.write(json.dumps(m) + "\n")
+            p.stdin.flush()
         send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"clientInfo": {"name": "swarm", "title": "Swarm", "version": "2"}}})
-        end, asked, res = time.time() + 20, False, None
-        while time.time() < end and res is None:
-            r, _, _ = select.select([p.stdout], [], [], 0.5)
-            if not r:
+        end, asked, res = time.time() + timeout, False, None
+        while True:
+            rem = end - time.time()
+            if rem <= 0:
+                break
+            try:
+                line = q.get(timeout=min(0.5, rem))
+            except queue.Empty:
                 continue
-            line = p.stdout.readline()
-            if not line:
+            if line is None:
                 break
             try:
                 m = json.loads(line)
             except ValueError:
+                continue
+            if not isinstance(m, dict):
                 continue
             if m.get("id") == 0 and not asked:
                 send({"jsonrpc": "2.0", "method": "initialized"})
@@ -220,15 +274,31 @@ def probe_codex(force=False):
                 asked = True
             elif m.get("id") == 1:
                 res = m.get("result")
+                break
         if res:
             save("codex", _codex_windows(res), "cli")
     except (OSError, ValueError):
         pass
     finally:
         try:
+            if p.stdin:
+                p.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
             p.kill()
         except OSError:
             pass
+        try:
+            p.wait(timeout=1)
+        except Exception:
+            pass
+        t.join(timeout=0.2)
+        if not t.is_alive() and p.stdout:
+            try:
+                p.stdout.close()
+            except (OSError, ValueError):
+                pass
 
 
 PROBING = set()
@@ -249,16 +319,18 @@ def probe_all(force=False):
 
 def probe_agy(force=False):
     """토큰을 쓰지 않는 공식 명령. 너무 자주 부르지 않게 1분에 한 번만."""
+    exe = shutil.which("agy")
     v = _read().get("agy", {})
-    if not shutil.which("agy") or (not force and time.time() - v.get("probed", 0) < 60):
+    if not exe or (not force and time.time() - v.get("probed", 0) < 60):
         return
     with _locked() as d:
         _v(d, "agy")["probed"] = time.time()
     try:
-        r = subprocess.run(["agy", "usage", "--json"], capture_output=True, text=True, timeout=30,
-                           env={k: x for k, x in os.environ.items() if not re.search(r"(GEMINI|GOOGLE).*KEY", k)})
+        r = subprocess.run([exe, "usage", "--json"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                           env={k: x for k, x in os.environ.items() if not re.search(r"(GEMINI|GOOGLE).*KEY", k)},
+                           **_popen_kw())
         rows = parse_agy(json.loads(r.stdout))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
         rows = []
     win = {}
     for g, span, used, reset in rows:      # 여러 모델 그룹이면 스웜이 쓰는 Gemini 쪽, 없으면 가장 빡빡한 것
