@@ -1,0 +1,41 @@
+name: build-windows
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          # 최신 pywebview는 Python 3.10 이상이 필요하다(앱 소스는 3.9 문법 유지).
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywebview
+
+      - name: Self check
+        run: python selfcheck.py
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests
+
+      - name: Build with PyInstaller
+        run: pyinstaller swarm.spec
+
+      # swarm.spec은 onefile 빌드이므로 산출물은 dist/Swarm.exe 하나다.
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swarm-windows
+          path: dist/Swarm.exe
+          if-no-files-found: error

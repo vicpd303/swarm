@@ -219,5 +219,116 @@ class SourceTest(unittest.TestCase):
             self.assertTrue(callable(fresh.main))
 
 
+SPEC_PATH = ROOT_DIR / "swarm.spec"
+WORKFLOW_PATH = ROOT_DIR / ".github" / "workflows" / "build-windows.yml"
+BUNDLED_FILES = ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py", "selfcheck.py")
+HIDDEN_IMPORTS = ("swarm", "swarm_ui", "accounts", "quota", "selfcheck", "webview")
+
+
+def _spec_mode(src):
+    """spec 소스에서 빌드 방식을 판별한다. COLLECT가 있으면 onedir, 없으면 onefile."""
+    tree = ast.parse(src, filename="swarm.spec")
+    called = {n.func.id for n in ast.walk(tree)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    return "onedir" if "COLLECT" in called else "onefile"
+
+
+def _spec_string_constants(src):
+    tree = ast.parse(src, filename="swarm.spec")
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+
+def _spec_call_kwargs(src, func_name):
+    tree = ast.parse(src, filename="swarm.spec")
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == func_name:
+            return n, {kw.arg: kw.value for kw in n.keywords}
+    return None, {}
+
+
+class PackagingSpecTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(SPEC_PATH.is_file(), "swarm.spec 없음")
+        self.src = SPEC_PATH.read_text(encoding="utf-8")
+
+    def test_spec_is_valid_python(self):
+        ast.parse(self.src, filename="swarm.spec")
+
+    def test_spec_mentions_entry_files_and_name(self):
+        self.assertIn("'swarm_win.py'", self.src)
+        for name in BUNDLED_FILES:
+            self.assertIn(name, self.src, name)
+        self.assertIn("'Swarm'", self.src)
+
+    def test_analysis_entry_is_swarm_win(self):
+        call, _ = _spec_call_kwargs(self.src, "Analysis")
+        self.assertIsNotNone(call, "Analysis 호출 없음")
+        first = call.args[0]
+        self.assertIsInstance(first, ast.List)
+        self.assertEqual([e.value for e in first.elts], ["swarm_win.py"])
+
+    def test_bundled_files_and_hidden_imports_present(self):
+        consts = _spec_string_constants(self.src)
+        for name in BUNDLED_FILES + HIDDEN_IMPORTS:
+            self.assertIn(name, consts, name)
+        # datas 대상 디렉터리는 번들 루트 '.'
+        self.assertIn(".", consts)
+        _, kwargs = _spec_call_kwargs(self.src, "Analysis")
+        self.assertIn("datas", kwargs)
+        self.assertIn("hiddenimports", kwargs)
+
+    def test_bundled_files_exist_in_repo(self):
+        for name in BUNDLED_FILES + ("swarm_win.py",):
+            self.assertTrue((ROOT_DIR / name).is_file(), name)
+
+    def test_exe_name_and_windowed(self):
+        _, kwargs = _spec_call_kwargs(self.src, "EXE")
+        self.assertIn("console", kwargs)
+        self.assertIsInstance(kwargs["console"], ast.Constant)
+        self.assertIs(kwargs["console"].value, False)
+        self.assertIn("name", kwargs)
+
+
+class PackagingWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(WORKFLOW_PATH.is_file(), "워크플로 파일 없음")
+        self.text = WORKFLOW_PATH.read_text(encoding="utf-8")
+
+    def test_required_strings(self):
+        for needle in ("windows-latest", "workflow_dispatch", "push", "pull_request",
+                       "actions/checkout", "actions/setup-python",
+                       "python selfcheck.py", "python -m unittest discover -s tests",
+                       "pyinstaller swarm.spec", "actions/upload-artifact"):
+            self.assertIn(needle, self.text, needle)
+
+    def test_installs_pyinstaller_and_pywebview(self):
+        lines = [ln for ln in self.text.splitlines() if "pip install" in ln]
+        self.assertTrue(any("pyinstaller" in ln and "pywebview" in ln for ln in lines), lines)
+
+    def test_step_order(self):
+        order = ("pip install pyinstaller pywebview", "python selfcheck.py",
+                 "python -m unittest discover -s tests", "pyinstaller swarm.spec",
+                 "actions/upload-artifact")
+        positions = [self.text.find(s) for s in order]
+        self.assertNotIn(-1, positions)
+        self.assertEqual(positions, sorted(positions))
+
+    def test_python_version_at_least_310(self):
+        import re
+        m = re.search(r"python-version:\s*['\"]?(\d+)\.(\d+)", self.text)
+        self.assertIsNotNone(m, "python-version 지정 없음")
+        self.assertGreaterEqual((int(m.group(1)), int(m.group(2))), (3, 10))
+
+    def test_upload_path_matches_spec_mode(self):
+        import re
+        mode = _spec_mode(SPEC_PATH.read_text(encoding="utf-8"))
+        tail = self.text[self.text.find("actions/upload-artifact"):]
+        m = re.search(r"^\s*path:\s*(\S+)", tail, re.M)
+        self.assertIsNotNone(m, "upload-artifact path 없음")
+        path = m.group(1).strip("'\"").rstrip("/")
+        expected = "dist/Swarm.exe" if mode == "onefile" else "dist/Swarm"
+        self.assertEqual(path, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
