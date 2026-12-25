@@ -7,27 +7,83 @@
 스웜.app은 이 파일을 --app으로 실행한다. swarm.py와 같은 폴더에 둘 것. 이 컴퓨터(127.0.0.1)에서만 접속된다.
 화면을 닫거나 이 서버를 꺼도 돌고 있는 작업은 계속된다.
 """
-import argparse, base64, hashlib, hmac, html, json, mimetypes, os, plistlib, pty, re, secrets, select, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, base64, ctypes, hashlib, hmac, html, json, mimetypes, os, plistlib, re, secrets, select, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from urllib.parse import parse_qs, urlparse
-
 from urllib.request import Request, urlopen
+
+try:
+    import pty
+except ImportError:
+    pty = None
 
 import accounts, quota, swarm
 
-HERE = Path(__file__).resolve().parent
-CONF = Path.home() / ".swarm-ui.json"
-LIVE = Path.home() / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소. 본인만 읽을 수 있게 저장
-BUILD = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py"))).hexdigest()[:12]
+_HOST_WIN = "nt" in sys.builtin_module_names
+_SysPath = WindowsPath if _HOST_WIN else PosixPath
+
+
+def _is_win():
+    if _HOST_WIN:
+        return os.name == "nt" and sys.platform == "win32"
+    return os.name == "nt" or sys.platform == "win32"
+
+
+def _is_frozen():
+    return bool(getattr(sys, "frozen", False))
+
+
+def _here():
+    if _is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        return _SysPath(meipass) if meipass else _SysPath(sys.executable).resolve().parent
+    return _SysPath(__file__).resolve().parent
+
+
+def _platform_paths():
+    home = _SysPath.home()
+    if _is_win():
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        root = _SysPath(base) if base else (home / "AppData" / "Local")
+        sup = root / "Swarm"
+        return sup, sup / "logs" / "swarm-admin.log"
+    return home / "Library" / "Application Support" / "Swarm", home / "Library" / "Logs" / "swarm-admin.log"
+
+
+def _calc_build(here):
+    chunks = []
+    for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py"):
+        p = here / f
+        if p.is_file():
+            chunks.append(p.read_bytes())
+    if not chunks and _is_frozen():
+        try:
+            chunks.append(_SysPath(sys.executable).read_bytes()[:65536])
+        except OSError:
+            chunks.append(b"frozen")
+    return hashlib.sha256(b"".join(chunks)).hexdigest()[:12]
+
+
+HERE = _here()
+_INIT_HERE = HERE
+
+
+def _res_dir():
+    return HERE if HERE != _INIT_HERE else _here()
+
+
+_HOME = _SysPath.home()
+CONF = _HOME / ".swarm-ui.json"
+LIVE = _HOME / ".swarm-ui-run.json"      # 켜져 있는 화면의 주소. 본인만 읽을 수 있게 저장
+BUILD = _calc_build(HERE)
 SEEN = [time.time()]
 CHATTING = set()
 CANCELLED, CHAT_PROC = set(), {}      # 대화별 중단 표시와 지금 답하는 자식 프로세스. LOCK 아래에서만 바꾼다
 TOKEN, LOCK, CHILDREN = os.environ.pop("SWARM_TOKEN", "") or secrets.token_urlsafe(24), threading.RLock(), {}
 RESTARTED = os.environ.pop("SWARM_RESTART", "") == "1"
 SELF = ("swarm.py", "swarm_ui.py", "swarm_ui.html", "accounts.py", "quota.py", "selfcheck.py")      # 앱에 들어가는 파일
-SUPPORT = Path.home() / "Library" / "Application Support" / "Swarm"
-ADMIN_LOG = Path.home() / "Library" / "Logs" / "swarm-admin.log"
+SUPPORT, ADMIN_LOG = _platform_paths()
 ADMIN_NOTE = ("\n\n(참고: 이 저장소는 Swarm 자신의 소스야. 병합되면 실행 중인 앱에 바로 설치되고 앱이 다시 시작돼. "
               "Python 3.9 표준 라이브러리만 쓰고, 화면은 swarm_ui.html 한 파일이야. 검사는 python3 selfcheck.py.)")
 VENDOR = {n: c for n, (c, _) in swarm.ENGINES.items()}
@@ -88,7 +144,7 @@ def admin_path():
 
 def is_admin(root):
     a = admin_path()
-    return bool(a) and Path(root).parent == runs_dir(Path(a))
+    return bool(a) and _SysPath(root).parent == runs_dir(_SysPath(a))
 
 
 def admin_log(text):
@@ -113,13 +169,16 @@ def ensure_admin():
     c = load()
     pick = next((p for p in c["projects"] if all((Path(p) / f).exists() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html"))), None)
     if not pick:
+        here = _res_dir()
+        if _is_frozen() and not all((here / f).exists() for f in ("swarm.py", "swarm_ui.py", "swarm_ui.html")):
+            return None
         src = SUPPORT / "src"
         try:
             if not (src / ".git").exists():
                 src.mkdir(parents=True, exist_ok=True)
                 for f in SELF:
-                    if (HERE / f).exists():
-                        shutil.copy2(HERE / f, src / f)
+                    if (here / f).exists():
+                        shutil.copy2(here / f, src / f)
                 (src / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
                 swarm.git(src, "init", "-q")
                 swarm.git(src, "add", "-A")
@@ -233,6 +292,13 @@ def files_note(files):
 
 def self_install(repo, root):
     """관리자 작업이 병합되면: 검사 -> 지금 앱 파일 백업 -> 새 파일 설치 -> 소스 저장소 앞으로 -> 다시 시작."""
+    if _is_frozen():
+        root = _SysPath(root)
+        root.mkdir(parents=True, exist_ok=True)
+        put_meta(root, install="skip")
+        admin_log(f"패키징된 앱이라 자동 설치 건너뜀: {root.name}")
+        say(root, "bot", "패키징된 앱에서는 실행 파일을 직접 덮어쓸 수 없어서 자동 설치와 재시작은 건너뛰었어.", by="claude")
+        return
     branch = f"swarm/{root.name}/integration"
     put_meta(root, install="doing")
     head, merged = None, False
@@ -306,17 +372,26 @@ def self_install(repo, root):
 
 def restart():
     """같은 주소와 토큰으로 화면 서버를 새 코드로 다시 띄운다(돌고 있는 작업은 별도 프로세스라 계속됨)."""
+    if _is_frozen():
+        admin_log("패키징된 앱에서는 자동 재시작을 건너뜀")
+        return
     os.environ["SWARM_TOKEN"], os.environ["SWARM_RESTART"] = TOKEN, "1"
     try:
-        for s in SERVER:
+        for s in list(SERVER):
             s.server_close()
     except OSError:
         pass
     term_close_all()
+    if _is_win():
+        subprocess.Popen([sys.executable, str(HERE / "swarm_ui.py"), *sys.argv[1:]],
+                         creationflags=swarm._win_flags())
+        os._exit(0)
     os.execv(sys.executable, [sys.executable, str(HERE / "swarm_ui.py"), *sys.argv[1:]])
 
 
 def api_rollback(q):
+    if _is_frozen():
+        raise Bad("패키징된 앱에서는 설치 전 버전으로 되돌릴 수 없어")
     repo = project(q)
     if str(repo) != admin_path():
         raise Bad("관리자 채팅에서만 되돌릴 수 있음")
@@ -356,15 +431,109 @@ def new_id(repo):
 
 
 # ---------- 실행 상태 ----------
+_K32 = None
+_PID_OK = {}
+
+
+def _k32():
+    global _K32
+    if _K32 is not None:
+        return _K32
+    if not hasattr(ctypes, "WinDLL"):
+        return None
+    try:
+        dll = ctypes.WinDLL("kernel32")
+        dll.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        dll.OpenProcess.restype = ctypes.c_void_p
+        dll.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        dll.GetExitCodeProcess.restype = ctypes.c_int
+        dll.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        dll.WaitForSingleObject.restype = ctypes.c_ulong
+        dll.CloseHandle.argtypes = [ctypes.c_void_p]
+        dll.CloseHandle.restype = ctypes.c_int
+        _K32 = dll
+    except OSError:
+        return None
+    return _K32
+
+
+def _win_pid_alive(pid):
+    if pid <= 0:
+        return False
+    k32 = _k32()
+    if k32 is None:
+        return None
+    SYNCHRONIZE, QUERY = 0x00100000, 0x1000
+    h = k32.OpenProcess(QUERY | SYNCHRONIZE, False, pid)
+    has_sync = bool(h)
+    if not h:
+        h = k32.OpenProcess(QUERY, False, pid)
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259:
+            return False
+        if has_sync and k32.WaitForSingleObject(h, 0) == 0:
+            return False
+        return True
+    finally:
+        k32.CloseHandle(h)
+
+
+def _is_worker_cmd(cmd, rid):
+    return ("swarm.py" in cmd or "--swarm-worker" in cmd) and rid in cmd
+
+
 def alive(root):
     child = CHILDREN.get(str(root))
     if child:
         return child.poll() is None
     try:      # 화면 서버를 다시 켠 경우: pid가 정말 이 실행인지 명령줄까지 확인
         pid = int((root / "run.pid").read_text())
-        cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
-        return "swarm.py" in cmd and root.name in cmd
     except (OSError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if _is_win():
+        fast = _win_pid_alive(pid)
+        if fast is False:
+            _PID_OK.pop((pid, str(root)), None)
+            return False
+        if fast is True and (pid, str(root)) in _PID_OK:
+            return _PID_OK[(pid, str(root))]
+        ok = None
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+                creationflags=swarm._win_flags(new_group=False),
+            )
+            if r.returncode == 0:
+                out = (r.stdout or "").strip()
+                ok = bool(out) and _is_worker_cmd(out, root.name)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if ok is None:
+            try:
+                r = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+                    creationflags=swarm._win_flags(new_group=False),
+                )
+                line = (r.stdout or "").strip().lower()
+                exe = re.split(r"[\\/]", sys.executable)[-1].rsplit(".", 1)[0].lower()
+                ok = f'"{pid}"' in line and ("python" in line or (exe and exe in line))
+            except (OSError, subprocess.SubprocessError):
+                ok = False
+        if fast is True:
+            _PID_OK[(pid, str(root))] = ok
+        return bool(ok)
+    try:
+        cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+        return _is_worker_cmd(cmd, root.name)
+    except OSError:
         return False
 
 
@@ -443,11 +612,13 @@ def list_runs(repo):
 
 def spawn(repo, rid, args):
     root = run_root(repo, rid)
+    cmd = ([sys.executable, "--swarm-worker", *args, "--run-id", rid] if _is_frozen()
+           else [sys.executable, str(_res_dir() / "swarm.py"), *args, "--run-id", rid])
+    popen_kw = {"creationflags": swarm._win_flags()} if _is_win() else {"start_new_session": True}
     with open(root / "console.log", "ab") as log:
-        p = subprocess.Popen([sys.executable, str(HERE / "swarm.py"), *args, "--run-id", rid], cwd=str(repo),
-                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
-    (root / "run.pid").write_text(str(p.pid))
+        p = subprocess.Popen(cmd, cwd=str(repo), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1"}, **popen_kw)
+    (root / "run.pid").write_text(str(p.pid), encoding="utf-8")
     CHILDREN[str(root)] = p
 
 
@@ -694,6 +865,8 @@ def api_dirs(q):
                 except OSError:
                     pass
     except PermissionError:
+        if _is_win():
+            raise Bad(f"이 폴더에 접근할 권한이 없음: {p}")
         raise Bad(f"macOS가 이 폴더를 막고 있음: {p}. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 허용할 것")
     res.sort(key=lambda d: (not d["git"], d["name"].lower()))
     return {"path": str(p), "up": str(p.parent) if p.parent != p else None, "home": str(Path.home()), "git": (p / ".git").exists(), "dirs": res[:1000]}
@@ -1334,6 +1507,9 @@ class Cancelled(Exception):
 
 
 def _term(p):
+    if _is_win():
+        swarm.kill_tree(p, force=False)
+        return
     try:
         os.killpg(p.pid, signal.SIGTERM)      # sh가 새 세션으로 띄우므로 pgid == pid
     except (OSError, AttributeError):
@@ -1608,8 +1784,37 @@ def api_chat(q):
 
 def api_stop(q):
     root = run_root(project(q), q.get("run"))
-    if alive(root):
-        os.kill(int((root / "run.pid").read_text()), signal.SIGTERM)
+    if not alive(root):
+        return {}
+    child = CHILDREN.get(str(root))
+    try:
+        pid = child.pid if (child and hasattr(child, "pid") and child.poll() is None) else int((root / "run.pid").read_text())
+    except (OSError, ValueError):
+        return {}
+    if _is_win():
+        ctrl_break = getattr(signal, "CTRL_BREAK_EVENT", None)
+        sent = False
+        if ctrl_break is not None:
+            try:
+                os.kill(pid, ctrl_break)
+                sent = True
+            except OSError:
+                pass
+        if sent:
+            for _ in range(5):
+                if not alive(root):
+                    return {}
+                time.sleep(0.05)
+        target = child if (child is not None and hasattr(child, "pid")) else pid
+        swarm.kill_tree(target, force=True)
+        if (root / "events.jsonl").exists() and not any(e.get("k") == "phase" and e.get("name") in ("stopped", "done") for e in events(root)[-3:]):
+            try:
+                with open(root / "events.jsonl", "a", encoding="utf-8") as fp:
+                    fp.write(json.dumps({"t": time.time(), "k": "phase", "name": "stopped"}) + "\n")
+            except OSError:
+                pass
+        return {}
+    os.kill(pid, signal.SIGTERM)
     return {}
 
 
@@ -1765,6 +1970,30 @@ def _term_reader(s):
                 s["base"] += cut
 
 
+def _term_pipe_reader(s):
+    """파이프 stdout을 읽어 버퍼에 쌓는다. PTY가 없는 Windows 등에서 사용한다."""
+    out = s.get("stdout")
+    if out is None:
+        return
+    read_fn = getattr(out, "read1", None) or out.read
+    while not s["closed"]:
+        try:
+            chunk = read_fn(4096)
+        except (OSError, ValueError):
+            break
+        if not chunk:
+            break
+        if isinstance(chunk, str):
+            chunk = chunk.encode("utf-8", errors="replace")
+        with s["lock"]:
+            buf = s["buf"]
+            buf += chunk
+            if len(buf) > TERM_BUF:
+                cut = len(buf) - TERM_BUF
+                del buf[:cut]
+                s["base"] += cut
+
+
 def _term_get(q):
     with TERM_LOCK:
         return TERMS.get(str(q.get("id", "")))
@@ -1777,21 +2006,35 @@ def api_term_open(q):
     with TERM_LOCK:
         if sum(1 for s in TERMS.values() if not s["closed"]) >= TERM_MAX:
             raise Bad("터미널은 4개까지")
-        master, slave = pty.openpty()
-        try:
-            p = subprocess.Popen([os.environ.get("SHELL", "/bin/zsh"), "-l"], cwd=str(cwd), start_new_session=True,
-                                 stdin=slave, stdout=slave, stderr=slave, env=dict(os.environ, TERM="dumb"))
-        except OSError as e:
-            os.close(master)
+        if _is_win() or pty is None:
+            sh_cmd = [os.environ.get("COMSPEC") or "cmd.exe"] if _is_win() else [os.environ.get("SHELL", "/bin/sh")]
+            popen_kw = {"creationflags": swarm._win_flags()} if _is_win() else {"start_new_session": True}
+            try:
+                p = subprocess.Popen(sh_cmd, cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, bufsize=0, env=dict(os.environ, TERM="dumb"), **popen_kw)
+            except OSError as e:
+                raise Bad(f"셸을 띄우지 못함: {e}")
+            tid = secrets.token_hex(8)
+            s = {"p": p, "fd": None, "stdin": p.stdin, "stdout": p.stdout, "buf": bytearray(), "base": 0,
+                 "closed": False, "lock": threading.Lock(), "wlock": threading.Lock()}
+            s["reader"] = threading.Thread(target=_term_pipe_reader, args=(s,), daemon=True)
+            TERMS[tid] = s
+        else:
+            master, slave = pty.openpty()
+            try:
+                p = subprocess.Popen([os.environ.get("SHELL", "/bin/zsh"), "-l"], cwd=str(cwd), start_new_session=True,
+                                     stdin=slave, stdout=slave, stderr=slave, env=dict(os.environ, TERM="dumb"))
+            except OSError as e:
+                os.close(master)
+                os.close(slave)
+                raise Bad(f"셸을 띄우지 못함: {e}")
             os.close(slave)
-            raise Bad(f"셸을 띄우지 못함: {e}")
-        os.close(slave)
-        os.set_blocking(master, False)
-        tid = secrets.token_hex(8)
-        s = {"p": p, "fd": master, "buf": bytearray(), "base": 0, "closed": False,
-             "lock": threading.Lock(), "wlock": threading.Lock()}
-        s["reader"] = threading.Thread(target=_term_reader, args=(s,), daemon=True)
-        TERMS[tid] = s
+            os.set_blocking(master, False)
+            tid = secrets.token_hex(8)
+            s = {"p": p, "fd": master, "buf": bytearray(), "base": 0, "closed": False,
+                 "lock": threading.Lock(), "wlock": threading.Lock()}
+            s["reader"] = threading.Thread(target=_term_reader, args=(s,), daemon=True)
+            TERMS[tid] = s
     s["reader"].start()
     return {"id": tid}
 
@@ -1807,6 +2050,15 @@ def api_term_write(q):
     if not s:
         raise Bad("닫힌 터미널")
     with s["wlock"]:
+        if s["fd"] is None:
+            if s["closed"] or s.get("stdin") is None or s["p"].poll() is not None:
+                raise Bad("닫힌 터미널")
+            try:
+                s["stdin"].write(b)
+                s["stdin"].flush()
+            except (OSError, ValueError):
+                raise Bad("닫힌 터미널")
+            return {}
         deadline = time.time() + 5
         while b:
             if s["closed"]:
@@ -1856,6 +2108,18 @@ def api_term_read(q):
 
 def _term_kill(p):
     _term(p)
+    if _is_win():
+        try:
+            p.wait(timeout=1)
+            return
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        swarm.kill_tree(p, force=True)
+        try:
+            p.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        return
     for sig in (signal.SIGHUP, signal.SIGKILL):
         try:
             p.wait(timeout=1)
@@ -1878,13 +2142,25 @@ def term_close(tid):
         if not s or s["closed"]:
             return
         s["closed"] = True
+    if s.get("stdin") is not None:
+        with s["wlock"]:
+            try:
+                s["stdin"].close()
+            except (OSError, ValueError):
+                pass
     _term_kill(s["p"])
+    if s.get("stdout") is not None:
+        try:
+            s["stdout"].close()
+        except (OSError, ValueError):
+            pass
     s["reader"].join(timeout=2)
     with s["wlock"], s["lock"]:
-        try:
-            os.close(s["fd"])
-        except OSError:
-            pass
+        if s["fd"] is not None:
+            try:
+                os.close(s["fd"])
+            except OSError:
+                pass
 
 
 def api_term_close(q):
@@ -1906,7 +2182,8 @@ def api_quit(q):
     if CHATTING:
         raise Bad("답하는 중")
     term_close_all()
-    threading.Timer(0.3, SERVER[0].shutdown).start()
+    if SERVER:
+        threading.Timer(0.3, stop_server, args=(SERVER[0],)).start()
     return {}
 
 
@@ -1964,7 +2241,7 @@ class Handler(BaseHTTPRequestHandler):
 
             return self.reply(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
         if u.path == "/":
-            return self.reply(200, (HERE / "swarm_ui.html").read_bytes(), "text/html")
+            return self.reply(200, (_res_dir() / "swarm_ui.html").read_bytes(), "text/html")
         if u.path == "/oauth/callback" and self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
             msg = html.escape(oauth_callback({k: v[0] for k, v in parse_qs(u.query).items()}))
             return self.reply(200, f"<!doctype html><meta charset=utf-8><title>스웜</title><body style='background:#000;color:#f4f4f6;font:20px/30px -apple-system,sans-serif;display:grid;place-items:center;height:90vh'><p>{msg}</p>".encode(), "text/html")
@@ -1987,7 +2264,7 @@ class Handler(BaseHTTPRequestHandler):
 def running():
     """이미 켜져 있는 화면이 있으면 그 정보."""
     try:
-        d = json.loads(LIVE.read_text())
+        d = json.loads(LIVE.read_text(encoding="utf-8"))
         urlopen(Request(f"http://127.0.0.1:{int(d['port'])}/api/projects", headers={"X-Token": d["token"]}), timeout=3).read()
         return d
     except (OSError, ValueError, KeyError, TypeError):
@@ -2005,11 +2282,10 @@ def show(url, app):
 
 def idle_exit(srv):
     """창을 모두 닫고 5분이 지나면 서버만 끈다. 돌고 있는 작업은 별도 프로세스라 계속된다."""
-    while True:
+    while srv in SERVER:
         time.sleep(20)
         if time.time() - SEEN[0] > 300 and not CHATTING:
-            term_close_all()
-            return srv.shutdown()
+            return stop_server(srv)
 
 
 def autogo():
@@ -2060,25 +2336,74 @@ def autogo():
                         pass
 
 
-def main():
-    ap = argparse.ArgumentParser(description="스웜 진행 화면")
-    ap.add_argument("paths", nargs="*")
-    ap.add_argument("--port", type=int, default=7788)
-    ap.add_argument("--no-open", action="store_true")
-    ap.add_argument("--app", action="store_true", help="앱 창으로 열고, 창을 닫으면 잠시 뒤 스스로 종료")
-    a = ap.parse_args()
-    for p in a.paths or ([] if a.app else ["."]):
+_AUTOGO_LOCK = threading.Lock()
+_AUTOGO_STARTED = False
+
+
+def _ensure_autogo():
+    global _AUTOGO_STARTED
+    with _AUTOGO_LOCK:
+        if not _AUTOGO_STARTED:
+            _AUTOGO_STARTED = True
+            threading.Thread(target=autogo, daemon=True).start()
+
+
+class ServerHandle:
+    """로컬 화면 서버 핸들. `srv, url = start_server(...)` 언패킹과 속성/with 문을 모두 지원한다."""
+    def __init__(self, server, url, port, token, thread=None, reused=False):
+        self.server = server
+        self.url = url
+        self.port = port
+        self.token = token
+        self.thread = thread
+        self.reused = reused
+
+    def __iter__(self):
+        yield self.server
+        yield self.url
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, idx):
+        return (self.server, self.url)[idx]
+
+    def stop(self):
+        stop_server(self.server)
+
+    close = stop
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
+
+
+def _serve(srv):
+    srv._swarm_serving = True
+    try:
+        srv.serve_forever()
+    finally:
+        srv._swarm_serving = False
+
+
+def start_server(paths=(), port=7788, reuse=True, background=True, idle=False, admin=True):
+    """로컬 HTTP 서버를 띄우고 ServerHandle(server, url, port, token)을 돌려준다.
+    이미 같은 빌드의 서버가 켜져 있고 reuse=True면 그 주소를 돌려준다(server=None, reused=True)."""
+    for p in paths or ():
         try:
             add_project(p)
         except Bad as e:
-            if a.paths:
+            if paths:
                 print(f"건너뜀 {p}: {e}")
-    ensure_admin()
-    old = None if RESTARTED else running()
+    if admin:
+        ensure_admin()
+    old = None if (RESTARTED or not reuse) else running()
     if old and old.get("build") == BUILD:
-        url = f"http://127.0.0.1:{old['port']}/#t={old['token']}"
-        print(f"이미 켜져 있음: {url}", flush=True)
-        return None if a.no_open else show(url, a.app)
+        p_num, tok = int(old["port"]), str(old["token"])
+        url = f"http://127.0.0.1:{p_num}/#t={tok}"
+        return ServerHandle(None, url, p_num, tok, reused=True)
     if old:      # 앱을 새 버전으로 바꾼 경우: 예전 화면 서버만 끈다
         try:
             urlopen(Request(f"http://127.0.0.1:{old['port']}/api/quit", data=b"{}", headers={"X-Token": old["token"]}), timeout=3).read()
@@ -2086,36 +2411,99 @@ def main():
         except OSError:
             pass
     srv = None
-    for port in range(a.port, a.port + 10):
+    candidates = [0] if port == 0 else range(port, port + 10)
+    for cand in candidates:
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            srv = ThreadingHTTPServer(("127.0.0.1", cand), Handler)
             break
         except OSError:
             continue
     if not srv:
-        sys.exit(f"{a.port}번부터 10개 포트를 모두 쓰는 중. --port로 다른 번호를 지정할 것")
+        raise RuntimeError(f"{port}번부터 10개 포트를 모두 쓰는 중. --port로 다른 번호를 지정할 것")
+    actual_port = srv.server_port
+    srv._swarm_serving = False
     SERVER.append(srv)
-    fd = os.open(LIVE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump({"port": port, "token": TOKEN, "build": BUILD}, f)
-    url = f"http://127.0.0.1:{port}/#t={TOKEN}"
-    print(f"열기: {url}\n끄기: Ctrl+C (돌고 있는 작업은 계속됨)", flush=True)
-    if not a.no_open and not RESTARTED:
-        show(url, a.app)
-    threading.Thread(target=autogo, daemon=True).start()
-    if a.app:
-        threading.Thread(target=idle_exit, args=(srv,), daemon=True).start()
+    SEEN[0] = time.time()
     try:
-        srv.serve_forever()
+        fd = os.open(LIVE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"port": actual_port, "token": TOKEN, "build": BUILD}, f)
+    except OSError:
+        pass
+    url = f"http://127.0.0.1:{actual_port}/#t={TOKEN}"
+    _ensure_autogo()
+    if idle:
+        threading.Thread(target=idle_exit, args=(srv,), daemon=True).start()
+    th = None
+    if background:
+        th = threading.Thread(target=_serve, args=(srv,), daemon=True)
+        th.start()
+    return ServerHandle(srv, url, actual_port, TOKEN, thread=th, reused=False)
+
+
+def stop_server(srv=None):
+    """start_server()로 띄운 로컬 서버와 열린 터미널을 정리하고 LIVE 파일을 지운다."""
+    if isinstance(srv, ServerHandle):
+        targets = [srv.server] if srv.server is not None else []
+    elif srv is None:
+        targets = list(SERVER)
+    else:
+        targets = [srv]
+    term_close_all()
+    for s in targets:
+        if s is None:
+            continue
+        if getattr(s, "_swarm_serving", False) or getattr(s, "_BaseServer__serving", False):
+            try:
+                s.shutdown()
+            except Exception:
+                pass
+        try:
+            s.server_close()
+        except OSError:
+            pass
+        while s in SERVER:
+            SERVER.remove(s)
+    if not SERVER:
+        try:
+            if json.loads(LIVE.read_text(encoding="utf-8")).get("token") == TOKEN:
+                LIVE.unlink()
+        except (OSError, ValueError):
+            pass
+
+
+def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["--swarm-worker"]:
+        sys.argv = [sys.argv[0], *raw[1:]]
+        return swarm.main(raw[1:])
+    ap = argparse.ArgumentParser(description="스웜 진행 화면")
+    ap.add_argument("paths", nargs="*")
+    ap.add_argument("--port", type=int, default=7788)
+    ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--app", action="store_true", help="앱 창으로 열고, 창을 닫으면 잠시 뒤 스스로 종료")
+    a = ap.parse_args(raw)
+    if not a.paths and not a.app:
+        try:
+            add_project(".")
+        except Bad:
+            pass
+    try:
+        h = start_server(paths=a.paths, port=a.port, reuse=True, background=False, idle=a.app)
+    except RuntimeError as e:
+        sys.exit(str(e))
+    if h.reused:
+        print(f"이미 켜져 있음: {h.url}", flush=True)
+        return None if a.no_open else show(h.url, a.app)
+    print(f"열기: {h.url}\n끄기: Ctrl+C (돌고 있는 작업은 계속됨)", flush=True)
+    if not a.no_open and not RESTARTED:
+        show(h.url, a.app)
+    try:
+        _serve(h.server)
     except KeyboardInterrupt:
         pass
     finally:
-        term_close_all()
-    try:
-        if json.loads(LIVE.read_text()).get("token") == TOKEN:
-            LIVE.unlink()
-    except (OSError, ValueError):
-        pass
+        stop_server(h.server)
 
 
 if __name__ == "__main__":

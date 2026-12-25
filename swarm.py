@@ -188,6 +188,67 @@ class SwarmError(Exception):
 
 # ---------- 프로세스 / git ----------
 PROCS, LOCK, ROOT = set(), threading.Lock(), None
+_HOST_WIN = "nt" in sys.builtin_module_names
+WIN_CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+WIN_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+def _is_win():
+    if _HOST_WIN:
+        return os.name == "nt" and sys.platform == "win32"
+    return os.name == "nt" or sys.platform == "win32"
+
+
+def _win_flags(new_group=True):
+    return (WIN_CREATE_NEW_PROCESS_GROUP if new_group else 0) | WIN_CREATE_NO_WINDOW
+
+
+def _resolve_cmd(cmd, env=None, shell=False):
+    """리스트 argv 실행 시 첫 실행 파일을 shutil.which로 해석한다(.cmd/.bat 래퍼 포함)."""
+    if shell or not isinstance(cmd, (list, tuple)) or not cmd:
+        return cmd
+    exe = str(cmd[0])
+    custom_path = None
+    if isinstance(env, dict):
+        env_path = next((v for k, v in env.items() if k.upper() == "PATH"), None)
+        cur_path = os.environ.get("PATH") if "PATH" in os.environ else next((v for k, v in os.environ.items() if k.upper() == "PATH"), None)
+        if env_path is not None and env_path != cur_path:
+            custom_path = env_path
+    if custom_path is not None:
+        try:
+            found = shutil.which(exe, path=custom_path)
+        except TypeError:
+            found = shutil.which(exe)
+    else:
+        found = shutil.which(exe)
+    return [found, *cmd[1:]] if found else list(cmd)
+
+
+def kill_tree(p, force=True):
+    """프로세스 그룹/트리를 종료한다. p는 Popen 인스턴스 또는 정수 PID."""
+    if p is None:
+        return
+    pid = p.pid if hasattr(p, "pid") else int(p)
+    if _is_win():
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, creationflags=_win_flags(new_group=False))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        fn = getattr(p, "kill" if force else "terminate", None)
+        if callable(fn):
+            try:
+                if not hasattr(p, "poll") or p.poll() is None:
+                    fn()
+            except OSError:
+                pass
+        return
+    sig = getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM
+    try:
+        os.killpg(pid, sig)
+    except (OSError, AttributeError):
+        pass
 
 
 def emit(kind, **f):
@@ -200,10 +261,7 @@ def emit(kind, **f):
 def stop_all(signum, frame):
     """중지 신호를 받으면 돌고 있는 에이전트까지 모두 종료."""
     for p in list(PROCS):
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        kill_tree(p)
     if ROOT:      # 잠금을 쥔 채 신호를 받았을 수 있어 emit을 쓰지 않는다
         with open(ROOT / "events.jsonl", "a", encoding="utf-8") as fp:
             fp.write(json.dumps({"t": time.time(), "k": "phase", "name": "stopped"}) + "\n")
@@ -225,19 +283,21 @@ def _track(track, p, on):
 def sh(cmd, cwd, stdin=None, timeout=TIMEOUT, env=None, shell=False, live=None, track=None):
     """(exit code, stdout, stderr). 시간 초과 시 자식 프로세스까지 종료. live 파일에는 출력을 실시간으로 쓴다.
     track: 실행 중인 Popen을 밖에서 멈출 수 있게 알려줄 곳(콜백 또는 dict). 끝나면 해제한다."""
-    p = subprocess.Popen(cmd, cwd=str(cwd), shell=shell, env=env, text=True, encoding="utf-8", errors="replace",
+    run_cmd = _resolve_cmd(cmd, env=env, shell=shell)
+    popen_kw = {"creationflags": _win_flags()} if _is_win() else {"start_new_session": True}
+    p = subprocess.Popen(run_cmd, cwd=str(cwd), shell=shell, env=env, text=True, encoding="utf-8", errors="replace",
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, start_new_session=True)
+                         stderr=subprocess.PIPE, **popen_kw)
     PROCS.add(p)
     try:
         _track(track, p, True)
     except BaseException:
         PROCS.discard(p)
+        kill_tree(p)
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
             pass
-        p.wait()
         raise
     bufs, lf, lk = ([], []), open(live, "w", encoding="utf-8") if live else None, threading.Lock()
 
@@ -266,11 +326,11 @@ def sh(cmd, cwd, stdin=None, timeout=TIMEOUT, env=None, shell=False, live=None, 
             raise subprocess.TimeoutExpired(cmd, timeout)
         return rc, "".join(bufs[0]), "".join(bufs[1])
     except subprocess.TimeoutExpired:
+        kill_tree(p)
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
             pass
-        p.wait()
         return 124, "".join(bufs[0]), "".join(bufs[1]) + "\n[swarm] timeout"
     finally:
         PROCS.discard(p)
@@ -471,7 +531,7 @@ def readable_tools(cwd):
 
 def ask(engine, prompt, cwd, log, write=False, schema=None, links=False):
     task = "" if log.parent.name == "logs" else log.parent.name
-    info = {"id": str(log.relative_to(ROOT / "logs")), "task": task, "engine": engine}
+    info = {"id": log.relative_to(ROOT / "logs").as_posix(), "task": task, "engine": engine}
     emit("call", st="start", **info)
     try:
         out = call(engine, prompt, cwd, log, write, schema, links)
@@ -635,11 +695,11 @@ def ask_tiers(engines, *a, **kw):
 def norm(p):
     """계획의 경로 하나. [id], (group), [...slug] 같은 Next.js 폴더 이름은 그대로 쓰고,
     *나 ? 같은 와일드카드가 있으면 그 앞까지의 폴더로 줄인다(예: src/**/*.ts -> src)."""
-    p = p.strip().removeprefix("./")
-    parts = Path(p).parts
+    p = p.strip().replace("\\", "/").removeprefix("./")
+    parts = [x for x in p.split("/") if x and x != "."]
     if any(re.search(r"[*?]", x) for x in parts):
         parts = parts[:next(i for i, x in enumerate(parts) if re.search(r"[*?]", x))]
-    if not p or p.startswith("/") or ".." in parts or not parts or parts[0] == ".git":
+    if not p or p.startswith("/") or re.match(r"^[A-Za-z]:", p) or ".." in parts or not parts or parts[0] == ".git":
         raise SwarmError(f"paths는 저장소 기준 파일/폴더여야 함: {p!r}")
     return "/".join(parts)
 
@@ -1025,7 +1085,7 @@ def cmd_doctor(args, repo):
         print(f"참고: {', '.join(keys)}가 설정돼 있지만 에이전트에는 넘기지 않음(구독 사용)")
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="이종 코딩 에이전트 스웜")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor")
@@ -1039,8 +1099,10 @@ def main():
     for x in (p, r):
         x.add_argument("--run-id", help=argparse.SUPPRESS)
         x.add_argument("--base", help="이 브랜치에서 이어서 작업. 기본은 HEAD")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, stop_all); signal.signal(signal.SIGINT, stop_all)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, stop_all)
     try:
         repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
         return {"plan": cmd_plan, "run": cmd_run, "doctor": cmd_doctor}[args.cmd](args, repo) or 0
