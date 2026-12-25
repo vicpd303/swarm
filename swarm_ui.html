@@ -224,9 +224,12 @@ html.mac #top{padding-top:48px}
 html.mac #bar{padding-top:40px;min-height:96px}
 html.mac body.solo #bar{padding-left:80px}
 @media(max-width:760px){html.mac #bar{padding-left:80px}}
+#boot{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:var(--bg);transition:opacity var(--m) var(--e)}#boot.out{opacity:0;pointer-events:none}#boot>div{display:flex;flex-direction:column;align-items:center;gap:16px}#boot i{width:48px;height:48px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--blue);animation:bootr 1s linear infinite}#boot b{font-size:24px;line-height:32px;color:var(--ink);animation:bootp 1.6s ease-in-out infinite}
+@keyframes bootr{to{transform:rotate(360deg)}}@keyframes bootp{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){#boot,#boot *{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<div id="boot" aria-hidden="true"><div><i></i><b>Swarm</b></div></div>
 <nav id="side" aria-label="프로젝트와 대화">
 <div id="top"><div><h1>Swarm</h1><button id="link"></button><button id="plug"></button></div><button class="round" id="addp" aria-label="프로젝트 추가" title="프로젝트 추가"></button></div>
 <div id="list"></div>
@@ -884,7 +887,9 @@ const submitChat=immediate=>act(async()=>{const m=$('#msg'),raw=m.value,text=raw
 
 /* ---------- 새로고침 ---------- */
 let B0='';async function load(){const r=await api('projects');if(B0&&r.build&&r.build!==B0){try{sessionStorage.setItem('swarm.where',JSON.stringify([cur,run]))}catch{}location.reload();return}B0=r.build||B0;AG=r.agents||[];migrateLocalAgents();const t={};P.forEach(p=>t[p.path]=p);P=r.projects;if(!proj()&&!solo){cur=P[0]?.path||null;run=proj()?.runs[0]?.id||null}return r.setup_done}
-let seq=0,first=true;async function tick(){const my=++seq;let showSetup=false;try{const done=await load();if(my!==seq)return;if(first){first=false;showSetup=!DEMO&&!done;try{const w=JSON.parse(sessionStorage.getItem('swarm.where')||'null');sessionStorage.removeItem('swarm.where');if(w&&P.some(p=>p.path===w[0])){cur=w[0];run=w[1];document.body.classList.add('chat')}}catch{}if(cur&&run===null)run=proj()?.runs[0]?.id||null}side();
+function bootOff(){const b=document.getElementById('boot');if(!b||b.classList.contains('out'))return;if(matchMedia('(prefers-reduced-motion:reduce)').matches){b.remove();return}b.addEventListener('transitionend',e=>{if(e.target===b)b.remove()});setTimeout(()=>b.remove(),400);b.classList.add('out')}
+setTimeout(bootOff,7400);
+let seq=0,first=true;async function tick(){const my=++seq;let showSetup=false;try{const done=await load().finally(bootOff);if(my!==seq)return;if(first){first=false;showSetup=!DEMO&&!done;try{const w=JSON.parse(sessionStorage.getItem('swarm.where')||'null');sessionStorage.removeItem('swarm.where');if(w&&P.some(p=>p.path===w[0])){cur=w[0];run=w[1];document.body.classList.add('chat')}}catch{}if(cur&&run===null)run=proj()?.runs[0]?.id||null}side();
   for(const k of pending.keys())if(k!==key())drain(k);
   if(!cur||!run){D=null;blank();dock();return}
   const d=await api('run',{p:cur,run});if(my!==seq)return;D=d;D.chat||=[];skew=D.now-Date.now()/1000;draw();dock();drain(key(),D);
