@@ -18,6 +18,19 @@ import accounts
 import quota
 
 
+class FakeFcntl:
+    LOCK_SH = 1
+    LOCK_EX = 2
+    LOCK_NB = 4
+    LOCK_UN = 8
+
+    def __init__(self):
+        self.events = []
+
+    def flock(self, fd, operation):
+        self.events.append(("flock", fd, operation))
+
+
 class FakeMsvcrt:
     LK_UNLCK = 0
     LK_LOCK = 1
@@ -40,6 +53,15 @@ def _load_module_as_win32(name, path, fake_msvcrt):
     mod = importlib.util.module_from_spec(spec)
     with mock.patch.object(sys, "platform", "win32"):
         with mock.patch.dict(sys.modules, {"fcntl": None, "msvcrt": fake_msvcrt}):
+            spec.loader.exec_module(mod)
+    return mod
+
+
+def _load_module_as_posix(name, path, fake_fcntl):
+    spec = importlib.util.spec_from_file_location("_posix_test_" + name, str(path))
+    mod = importlib.util.module_from_spec(spec)
+    with mock.patch.object(sys, "platform", "darwin"):
+        with mock.patch.dict(sys.modules, {"fcntl": fake_fcntl, "msvcrt": None}):
             spec.loader.exec_module(mod)
     return mod
 
@@ -236,6 +258,24 @@ class WinCompatLockTests(unittest.TestCase):
                     d["codex"] = {"probed": 123}
                 self.assertEqual(quota._read(), {"codex": {"probed": 123}})
 
+    def test_posix_import_and_flock_with_mocked_fcntl(self):
+        for name, filename in (("accounts", "accounts.py"), ("quota", "quota.py")):
+            with self.subTest(module=name):
+                fake_fcntl = FakeFcntl()
+                mod = _load_module_as_posix(name, ROOT / filename, fake_fcntl)
+                self.assertIs(mod.fcntl, fake_fcntl)
+                self.assertIsNone(mod.msvcrt)
+                with tempfile.TemporaryDirectory() as tmp:
+                    store = Path(tmp) / "store.json"
+                    mod.STORE = store
+                    with mock.patch.object(sys, "platform", "darwin"):
+                        with mock.patch.dict(sys.modules, {"fcntl": fake_fcntl, "msvcrt": None}):
+                            with mod._locked() as d:
+                                d["ok"] = True
+                    self.assertEqual(json.loads(store.read_text(encoding="utf-8")), {"ok": True})
+                    self.assertEqual(len(fake_fcntl.events), 1)
+                    self.assertEqual(fake_fcntl.events[0][2], FakeFcntl.LOCK_EX)
+
 
 class QuotaProbeCompatTests(unittest.TestCase):
     def test_probe_codex_uses_thread_and_queue_without_select_and_saves_limits(self):
@@ -299,11 +339,12 @@ class QuotaProbeCompatTests(unittest.TestCase):
                     store = Path(tmp) / "quota.json"
                     with mock.patch.object(quota, "STORE", store):
                         with mock.patch.object(sys, "platform", "win32"):
-                            with mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
-                                with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-should-strip"}):
-                                    with mock.patch.object(quota.shutil, "which", return_value=codex_path) as m_which:
-                                        with mock.patch.object(quota.subprocess, "Popen", return_value=proc) as m_popen:
-                                            quota.probe_codex(force=True)
+                            with mock.patch.object(quota, "msvcrt", None):
+                                with mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+                                    with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-should-strip"}):
+                                        with mock.patch.object(quota.shutil, "which", return_value=codex_path) as m_which:
+                                            with mock.patch.object(quota.subprocess, "Popen", return_value=proc) as m_popen:
+                                                quota.probe_codex(force=True)
 
                     m_which.assert_called_once_with("codex")
                     args, kwargs = m_popen.call_args
@@ -331,11 +372,12 @@ class QuotaProbeCompatTests(unittest.TestCase):
                     store = Path(tmp) / "quota.json"
                     with mock.patch.object(quota, "STORE", store):
                         with mock.patch.object(sys, "platform", "win32"):
-                            with mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
-                                with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gk-should-strip"}):
-                                    with mock.patch.object(quota.shutil, "which", return_value=agy_path) as m_which:
-                                        with mock.patch.object(quota.subprocess, "run", return_value=cp) as m_run:
-                                            quota.probe_agy(force=True)
+                            with mock.patch.object(quota, "msvcrt", None):
+                                with mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+                                    with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gk-should-strip"}):
+                                        with mock.patch.object(quota.shutil, "which", return_value=agy_path) as m_which:
+                                            with mock.patch.object(quota.subprocess, "run", return_value=cp) as m_run:
+                                                quota.probe_agy(force=True)
 
                     m_which.assert_called_once_with("agy")
                     args, kwargs = m_run.call_args
@@ -347,25 +389,42 @@ class QuotaProbeCompatTests(unittest.TestCase):
                     self.assertAlmostEqual(saved["agy"]["win"]["주간"]["used"], 0.40)
 
     def test_probes_omit_creationflags_on_posix_and_skip_when_missing(self):
+        fake_fcntl = FakeFcntl()
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "quota.json"
             with mock.patch.object(quota, "STORE", store):
                 with mock.patch.object(sys, "platform", "darwin"):
-                    with mock.patch.object(quota.shutil, "which", return_value=None):
-                        with mock.patch.object(quota.subprocess, "Popen") as m_popen:
-                            with mock.patch.object(quota.subprocess, "run") as m_run:
-                                quota.probe_codex(force=True)
-                                quota.probe_agy(force=True)
-                                m_popen.assert_not_called()
-                                m_run.assert_not_called()
+                    with mock.patch.object(quota, "fcntl", None):
+                        with mock.patch.dict(sys.modules, {"fcntl": fake_fcntl}):
+                            with mock.patch.object(quota.shutil, "which", return_value=None):
+                                with mock.patch.object(quota.subprocess, "Popen") as m_popen:
+                                    with mock.patch.object(quota.subprocess, "run") as m_run:
+                                        quota.probe_codex(force=True)
+                                        quota.probe_agy(force=True)
+                                        m_popen.assert_not_called()
+                                        m_run.assert_not_called()
 
-                    cp = subprocess.CompletedProcess(args=["/opt/bin/agy", "usage", "--json"], returncode=0, stdout="{}", stderr="")
-                    with mock.patch.object(quota.shutil, "which", return_value="/opt/bin/agy"):
-                        with mock.patch.object(quota.subprocess, "run", return_value=cp) as m_run:
-                            quota.probe_agy(force=True)
-                            args, kwargs = m_run.call_args
-                            self.assertEqual(args[0], ["/opt/bin/agy", "usage", "--json"])
-                            self.assertNotIn("creationflags", kwargs)
+                            cp = subprocess.CompletedProcess(args=["/opt/bin/agy", "usage", "--json"], returncode=0, stdout="{}", stderr="")
+                            with mock.patch.object(quota.shutil, "which", return_value="/opt/bin/agy"):
+                                with mock.patch.object(quota.subprocess, "run", return_value=cp) as m_run:
+                                    quota.probe_agy(force=True)
+                                    args, kwargs = m_run.call_args
+                                    self.assertEqual(args[0], ["/opt/bin/agy", "usage", "--json"])
+                                    self.assertNotIn("creationflags", kwargs)
+
+                            proc = FakeCodexProc(
+                                rate_limits_result={
+                                    "rateLimits": {"primary": {"usedPercent": 15, "windowDurationMins": 300, "resetsAt": 1900000000}}
+                                }
+                            )
+                            with mock.patch.object(quota.shutil, "which", return_value="/opt/bin/codex"):
+                                with mock.patch.object(quota.subprocess, "Popen", return_value=proc) as m_popen:
+                                    quota.probe_codex(force=True)
+                                    args, kwargs = m_popen.call_args
+                                    self.assertEqual(args[0], ["/opt/bin/codex", "app-server"])
+                                    self.assertNotIn("creationflags", kwargs)
+
+                            self.assertGreaterEqual(len(fake_fcntl.events), 2)
 
 
 if __name__ == "__main__":
