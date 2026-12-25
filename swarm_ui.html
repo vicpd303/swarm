@@ -293,7 +293,9 @@ const proj=()=>P.find(p=>p.path===cur),key=()=>cur+'|'+run;
 /* ---------- 왼쪽 목록 ---------- */
 let sideSig='';const seen=new Set;
 const pinIc=()=>{const s=ic('pin');s.classList.add('pin');return s};
-function hideCtx(){const m=$('#ctx');if(m&&!m.hidden)m.hidden=true}
+/* #ctx는 #dlg가 showModal()로 열려 있으면 톱 레이어 뒤에 가리므로, 그동안만 dialog 안으로 옮겨 보이고 닫을 때 원래 자리(#dlg 앞)로 되돌린다 */
+function ctxHome(){const m=$('#ctx'),d=$('#dlg');if(m&&d&&m.parentNode===d)d.before(m)}
+function hideCtx(){const m=$('#ctx');if(m&&!m.hidden)m.hidden=true;ctxHome()}
 function showCtx(e,p,r){
  e.preventDefault();renaming?.cancel();menu(false);
  const m=$('#ctx'),curR=()=>P.find(x=>x.path===p)?.runs.find(x=>x.id===r.id)||r;
@@ -303,7 +305,7 @@ function showCtx(e,p,r){
   h('button',{type:'button',role:'menuitem',onclick:()=>{hideCtx();dupRun(p,curR())}},'복제'),
   h('button',{type:'button',role:'menuitem',className:'bad',onclick:()=>{hideCtx();delRun(p,curR())}},'삭제'));
  positionCtx(e,m)}
-function positionCtx(e,m){m.style.left='0px';m.style.top='0px';m.hidden=false;
+function positionCtx(e,m){const d=$('#dlg');if(d?.open){if(m.parentNode!==d)d.append(m)}else ctxHome();m.style.left='0px';m.style.top='0px';m.hidden=false;
  const pad=8,b=m.getBoundingClientRect(),x=Math.max(0,Math.min(e.clientX,innerWidth-b.width-pad)),y=Math.max(0,Math.min(e.clientY,innerHeight-b.height-pad));
  m.style.left=x+'px';m.style.top=y+'px'}
 function startRename(p,r){
@@ -366,19 +368,20 @@ let linkSig='';function side(){if(renaming)return;loadShut();const sig=JSON.stri
 /* 프로젝트 메뉴는 대화 메뉴와 같은 #ctx 팝오버를 쓴다. 첫 버튼의 data-proj로 지금 열린 게 어느 프로젝트 메뉴인지 구분한다 */
 let projDown=null;
 const projOpen=p=>{const m=$('#ctx');return!!m&&!m.hidden&&m.firstChild?.dataset?.proj===p.path};
-function projMenu(p,e){
+/* inSheet: + 시트(newChat)에서 연 메뉴. 이름 바꾸기는 시트 안 폼으로, 숨기기·삭제 뒤에는 시트를 다시 그린다 */
+function projMenu(p,e,inSheet){
  /* '…' 클릭은 토글: 마우스는 문서 pointerdown이 먼저 닫으므로 버튼 pointerdown에서 기록한 상태를, 키보드(detail 0)는 지금 상태를 본다 */
  const ctx=e?.type==='contextmenu',was=ctx?false:e?.detail&&projDown!=null?projDown:projOpen(p);projDown=null;
  renaming?.cancel();menu(false);
  if(was){hideCtx();return}
- const close=()=>$('#dlg').close(),cancel=()=>h('button',{className:'pill',type:'button',onclick:close},'취소');
- const hide=act(async()=>{if(DEMO)return toast('실제 앱에서는 이 프로젝트가 목록에서 숨겨져');await api('remove',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true)});
+ const close=inSheet?newChat:()=>$('#dlg').close(),cancel=()=>h('button',{className:'pill',type:'button',onclick:close},'취소'),again=()=>{if(inSheet)newChat()};
+ const hide=act(async()=>{if(DEMO)return toast('실제 앱에서는 이 프로젝트가 목록에서 숨겨져');await api('remove',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true);again()});
  const del=()=>sheet('프로젝트 삭제',p.path,[h('p',{},'이 프로젝트를 목록에서 지우고 Swarm 작업 기록도 모두 지워. 프로젝트 폴더의 파일은 남아.')],[cancel(),
-  h('button',{className:'pill bad',onclick:act(async()=>{$('#dlg').close();if(DEMO)return toast('실제 앱에서는 이 프로젝트와 작업 기록이 지워져');await api('project_delete',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true)})},'삭제')]);
+  h('button',{className:'pill bad',onclick:act(async()=>{if(!inSheet)$('#dlg').close();if(DEMO){again();return toast('실제 앱에서는 이 프로젝트와 작업 기록이 지워져')}await api('project_delete',{p:p.path});if(cur===p.path){cur=null;run=null}await tick(true);again()})},'삭제')]);
  const m=$('#ctx'),first=h('button',{type:'button',role:'menuitem',onclick:()=>{hideCtx();if(DEMO)return toast('실제 앱에서는 이 프로젝트만 새 창으로 열려');window.open('/#'+new URLSearchParams({t:T,p:p.path,solo:1}),'_blank','width=900,height=860')}},'새 창으로 열기');
  first.dataset.proj=p.path;
  m.replaceChildren(first,
-  h('button',{type:'button',role:'menuitem',onclick:()=>{hideCtx();startProjRename(p)}},'이름 바꾸기'),
+  h('button',{type:'button',role:'menuitem',onclick:()=>{hideCtx();inSheet?sheetProjRename(p):startProjRename(p)}},'이름 바꾸기'),
   h('button',{type:'button',role:'menuitem',title:'숨기기: 빼도 파일과 작업 기록은 그대로 남아.',onclick:()=>{hideCtx();hide()}},'숨기기'),
   h('button',{type:'button',role:'menuitem',className:'bad',onclick:()=>{hideCtx();del()}},'삭제'));
  if(ctx)positionCtx(e,m);
@@ -401,7 +404,7 @@ function startProjRename(p){
    try{await api('project_rename',{p:p.path,name});p.name=name}catch(err){toast(err.message)}finally{renaming=null;sideSig='';await tick(true)}}};
  inp.onblur=()=>revert();
  btn.replaceWith(box);inp.focus();inp.select()}
-function sheet(title,sub,kids,actions){$('#dlg').replaceChildren(h('h2',{},title),h('p',{},sub),...kids.filter(Boolean),h('div',{className:'end'},actions||h('button',{className:'pill',onclick:()=>$('#dlg').close()},'닫기')));if(!$('#dlg').open)$('#dlg').showModal()}
+function sheet(title,sub,kids,actions){hideCtx();$('#dlg').replaceChildren(h('h2',{},title),h('p',{},sub),...kids.filter(Boolean),h('div',{className:'end'},actions||h('button',{className:'pill',onclick:()=>$('#dlg').close()},'닫기')));if(!$('#dlg').open)$('#dlg').showModal()}
 /* 구독 확인: 네 개를 동시에 묻고 끝나는 대로 그 줄만 바꾼다 */
 let checked='';const rowSig={};
 function setup(step=1){
@@ -610,10 +613,29 @@ function roleEditor(r){const rv=r.role==='review';let list=structuredClone(r.bas
 function go(p,r){renaming?.cancel();hideCtx();cur=p;termHide();run=r===undefined?(P.find(x=>x.path===p)?.runs[0]?.id||null):r;D=null;draft=null;draftKey='';redo=false;open.clear();nodes.clear();$('#in').replaceChildren();stick=true;document.body.classList.add('chat');$('#msg').value=typed[key()]||'';paintPending();grow();menu(false);tick(true);if(!run)$('#msg').focus()}
 function newChat(){
  const option=(label,icon,onclick,path)=>h('button',{className:'li',onclick},ic(icon),h('span',{className:'t'},h('b',{},label),path&&h('small',{},path)));
+ const ps=P.filter(p=>!p.admin),pn=path=>P.find(x=>x.path===path)?.name||path.replace(/\/+$/,'').split('/').pop()||path;
+ const projRow=p=>{const b=option(p.name,'folder',()=>{$('#dlg').close();go(p.path,null)},p.path);b.oncontextmenu=e=>{e.preventDefault();projMenu(p,e,true)};return b};
+ const newTerm=p=>{const b=option('새 터미널 만들기','term',()=>{$('#dlg').close();go(p.path,null);termNew(p.path)},p.name);b.dataset.newterm=p.path;return b};
+ const termItem=t=>{const b=option(t.name,'term',()=>{$('#dlg').close();termShow(t.key)},pn(t.p));b.dataset.term=t.key;b.title=t.p;b.oncontextmenu=e=>sheetTermCtx(e,t);return b};
  sheet('새 대화','프로젝트를 선택해.',[
-  ...P.filter(p=>!p.admin).map(p=>option(p.name,'folder',()=>{$('#dlg').close();go(p.path,null)},p.path)),
+  ...ps.map(projRow),
   option('폴더 열기','folder',openProject),option('빈 프로젝트','plus',blankProject),
-  ...(P.some(p=>!p.admin)?[h('small',{className:'sub'},'터미널'),...P.filter(p=>!p.admin).map(p=>option(p.name,'term',()=>{$('#dlg').close();termNew(p.path)},p.path))]:[])])}
+  ...(ps.length?[h('small',{className:'sub'},'터미널'),...ps.map(newTerm),...TERMS_UI.filter(t=>t.id!=null&&ps.some(p=>p.path===t.p)).map(termItem)]:[])])}
+/* 시트 안 이름 입력 폼: 빈 프로젝트 폼과 같은 모양. 저장하면 newChat()으로 돌아가 다시 그린다 */
+function sheetRename(title,sub,label,value,save){
+ const input=h('input',{className:'f',value,autocomplete:'off',spellcheck:false});
+ const ok=act(async()=>{const name=input.value.trim();if(!name)return;await save(name);newChat()});
+ sheet(title,sub,[h('form',{onsubmit:ok},h('label',{},label,input),h('div',{className:'end'},h('button',{className:'pill',type:'button',onclick:newChat},'뒤로'),h('button',{className:'pill blue',type:'submit'},'저장')))],[]);
+ input.focus();input.select()}
+function sheetProjRename(p){sheetRename('프로젝트 이름 바꾸기',p.path,'프로젝트 이름',p.name,async name=>{
+ if(DEMO)return toast('실제 앱에서는 프로젝트 이름이 바뀌어');
+ await api('project_rename',{p:p.path,name});p.name=name;sideSig='';await tick(true)})}
+/* 시트의 열린 터미널 우클릭 메뉴: 이름 바꾸기는 시트 안 폼, 삭제는 term_close 뒤 시트를 다시 그린다 */
+function sheetTermCtx(e,t){e.preventDefault();renaming?.cancel();menu(false);const m=$('#ctx');
+ m.replaceChildren(
+  h('button',{type:'button',role:'menuitem',onclick:()=>{hideCtx();sheetRename('터미널 이름 바꾸기',t.p,'터미널 이름',t.name,async name=>termRename(t.key,name))}},'이름 바꾸기'),
+  h('button',{type:'button',role:'menuitem',className:'bad',onclick:async()=>{hideCtx();await termDelete(t.key);if($('#dlg').open)newChat()}},'삭제'));
+ positionCtx(e,m)}
 function blankProject(){
  const input=h('input',{className:'f',placeholder:'untitled-N',pattern:'[A-Za-z0-9_\\-]*',autocomplete:'off'});
  const create=act(async()=>{const r=await api('new_project',{name:input.value});$('#dlg').close();await tick(true);go(r.path,null)});
@@ -828,6 +850,7 @@ function menu(on){const m=$('#menu');if(on)menuPos();m.hidden=!on;$('#who').setA
  m.replaceChildren(h('small',{},'누구에게 말할까'),h('button',{className:to?'':'on',onclick:pick('')},h('span',{className:'av s test'},ic('check')),'Swarm (알아서 지휘)'),...['claude','codex','agy','grok'].map(v=>h('button',{className:to===v?'on':'',onclick:pick(v)},av(v,1),CN[v])),
   ...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'),
   h('button',{onclick:()=>{menu(false);setup()}},h('span',{className:'av s test'},ic('dots')),'설정 다시 열기'))}
+$('#dlg').addEventListener('close',hideCtx);
 $('#dlg').onclick=e=>{const b=$('#dlg').getBoundingClientRect();if(e.target===$('#dlg')&&e.detail&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))$('#dlg').close()};
 $('#who').onclick=()=>{hideCtx();menu($('#menu').hidden)};$('#plus').onclick=()=>{menu(false);hideCtx();$('#pick').click()};
 /* 터미널: 프로젝트 폴더에서 셸 하나. 출력은 폴링으로 받아 ANSI 코드를 지우고 붙인다 */
