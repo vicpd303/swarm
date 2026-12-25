@@ -7,7 +7,7 @@
 스웜.app은 이 파일을 --app으로 실행한다. swarm.py와 같은 폴더에 둘 것. 이 컴퓨터(127.0.0.1)에서만 접속된다.
 화면을 닫거나 이 서버를 꺼도 돌고 있는 작업은 계속된다.
 """
-import argparse, base64, hashlib, hmac, html, json, mimetypes, os, plistlib, re, secrets, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, base64, hashlib, hmac, html, json, mimetypes, os, plistlib, pty, re, secrets, select, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -312,6 +312,7 @@ def restart():
             s.server_close()
     except OSError:
         pass
+    term_close_all()
     os.execv(sys.executable, [sys.executable, str(HERE / "swarm_ui.py"), *sys.argv[1:]])
 
 
@@ -590,7 +591,7 @@ def api_projects(q):
         repo = Path(p)
         rs = list_runs(repo) if repo.is_dir() else []
         st = "running" if any(r["status"] == "running" for r in rs) else (rs[0]["status"] if rs else "idle")
-        res.append({"path": p, "name": repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
+        res.append({"path": p, "name": conf.get("title") or repo.name, "status": st, "runs": rs, "admin": bool(conf.get("admin")),
                     **dict(zip(("test", "setup", "why"), (conf["test"], conf.get("setup", ""), "지난번에 쓴 명령") if conf.get("test") else guess(repo) if repo.is_dir() else ("", "", "")))})
     return {"projects": res, "build": BUILD, "agents": agents(), "setup_done": c.get("setup_done") is True}
 
@@ -804,11 +805,15 @@ def agent_of(to):
     return None
 
 
-def engines_for(to):
+def engines_for(to, model=None):
     a = agent_of(to)
     if a:
-        return [a["model"]] + [e for e in swarm.tiers("plan") if e != a["model"]] if a.get("model") in swarm.ENGINES else swarm.tiers("plan")
-    return [WHO[to]] if to in WHO else swarm.tiers("plan")
+        out = [a["model"]] + [e for e in swarm.tiers("plan") if e != a["model"]] if a.get("model") in swarm.ENGINES else swarm.tiers("plan")
+    else:
+        out = [WHO[to]] if to in WHO else swarm.tiers("plan")
+    if isinstance(model, str) and model in WHO:      # 사용자가 고른 모델을 맨 앞에, 나머지에서는 빼서 중복 없이
+        out = [WHO[model]] + [e for e in out if e != WHO[model]]
+    return out
 
 
 def agent_note(to):
@@ -821,7 +826,15 @@ def api_agent_save(q):
     if not name:
         raise Bad("이름을 입력할 것")
     model = q.get("model") if q.get("model") in swarm.ENGINES else ""
-    icon = str(q.get("icon", "")).strip()[:4] or name[:1]
+    icon = str(q.get("icon", "")).strip()
+    if icon.startswith("pi:"):              # 기본 아이콘 키
+        if not re.fullmatch(r"[a-z]{1,16}", icon[3:]):
+            raise Bad("아이콘 형식이 맞지 않음")
+    elif icon.startswith("data:"):          # 업로드 이미지
+        if len(icon) > 120000 or not re.fullmatch(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+", icon):
+            raise Bad("아이콘 형식이 맞지 않음")
+    else:
+        icon = icon[:4] or name[:1]
     color = q.get("color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(q.get("color", ""))) else "#6c9bff"
     with LOCK:
         c = load()
@@ -864,15 +877,25 @@ def api_crew(q):
     c = q.get("cli")
     if c not in swarm.CLIS:
         raise Bad("모르는 CLI")
+    login = None
     try:
         state, text = swarm.subscription(c, True)
+        login = state      # models로 바꾸기 전의 로그인 상태를 저장한다
         if c == "agy" and state in ("ok", "unknown"):      # 모델 이름이 바뀌면 호출이 전부 실패하므로 미리 알려준다
             have = swarm.sh(["agy", "models"], Path.home(), timeout=30, env=swarm.clean_env())[1].split()
             gone = [m for a, m in swarm.ENGINES.values() if a == "agy" and m not in have]
             if have and gone:
                 state, text = "models", "쓸 수 없는 모델: " + ", ".join(gone)
     except (swarm.SwarmError, OSError, subprocess.TimeoutExpired):
-        state, text = "unknown", "응답이 없어서 확인하지 못함"
+        state, text, login = "unknown", "응답이 없어서 확인하지 못함", None
+    if login in ("ok", "api", "out", "missing"):      # 확인하지 못했으면 이전 값을 그대로 둔다
+        with LOCK:
+            conf = load()
+            subs = conf.get("subs")
+            if not isinstance(subs, dict):
+                subs = conf["subs"] = {}
+            subs[c] = login
+            save(conf)
     return {"cli": c, "job": JOB[c], "login": swarm.LOGIN[c], "state": state, "text": text}
 
 
@@ -1364,7 +1387,7 @@ def chat_call(root, *a):
     return r
 
 
-def edit_plan(repo, root, text, to):
+def edit_plan(repo, root, text, to, model=None):
     """실행 전 계획을 말로 고친다. 모델이 고친 전체를 돌려주면 검사한 뒤 바로 바꾼다. 실행은 사용자가 누를 때만 된다."""
     old = json.loads((root / "plan.json").read_text(encoding="utf-8"))
     g = guess(repo)
@@ -1387,7 +1410,7 @@ def edit_plan(repo, root, text, to):
 {said}
 </chat>"""
     err = ""
-    for e in engines_for(to):
+    for e in engines_for(to, model):
         try:
             (root / "logs").mkdir(exist_ok=True)
             new = chat_call(root, e, prompt, swarm.based_on(repo, meta(root).get("base")), root / "logs" / f"edit-{int(time.time() * 1000)}-{e}.log", False, EDIT_SCHEMA, True)
@@ -1432,15 +1455,15 @@ def changes(a, b):
     return "바뀐 것: " + ", ".join(res) if res else ""
 
 
-def answer(repo, root, text, to, edit=False):
-    engines = engines_for(to)
+def answer(repo, root, text, to, edit=False, model=None):
+    engines = engines_for(to, model)
     ag = agent_of(to)
     by = "claude"
     try:
         ev = events(root)
         st = status(root, ev)
         if (edit or st == "planned") and st != "running" and (root / "plan.json").exists():
-            return edit_plan(repo, root, text, to)
+            return edit_plan(repo, root, text, to, model=model)
         does = {"chat": "코드베이스를 살펴보고 작업 계획을 세움. 사용자가 계획을 보고 실행을 눌러야 코드가 바뀜", "planned": "계획을 고침", "running": "아직 끝나지 않은 작업의 다음 모델 호출에 지시로 전달"}.get(st, "지금 결과 위에서 이어 할 새 작업의 계획을 만듦")
         try:
             plan = (root / "plan.json").read_text(encoding="utf-8")
@@ -1575,10 +1598,11 @@ def api_chat(q):
         say(root, "me", text, to=q.get("to", "") if q.get("to") in WHO else "", **({"files": files} if files else {}),
             **({"agent": {k: ag.get(k) for k in ("id", "name", "icon", "color")}} if ag else {}))
         text += files_note(files)
+        model = q.get("model") if isinstance(q.get("model"), str) and q.get("model") in WHO else None
     except BaseException:
         CHATTING.discard(str(root))
         raise
-    threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), daemon=True).start()
+    threading.Thread(target=answer, args=(repo, root, text, q.get("to", ""), edit), kwargs={"model": model}, daemon=True).start()
     return {"run": root.name} if new else {}
 
 
@@ -1663,17 +1687,235 @@ def delete_one(repo, root):
     shutil.rmtree(real)
 
 
+def api_project_rename(q):
+    """화면에 보이는 프로젝트 이름만 바꾼다. 폴더 이름은 그대로."""
+    project(q)
+    p = q["p"]
+    name = str(q.get("name") or "").strip()
+    if not name:
+        raise Bad("이름이 비어 있음")
+    name = name[:200]
+    with LOCK:
+        c = load()
+        if p not in c["projects"]:
+            raise Bad("등록되지 않은 프로젝트")
+        c["projects"][p]["title"] = name
+        save(c)
+    return {"name": name}
+
+
+def api_project_delete(q):
+    """프로젝트의 작업 폴더(<repo>-swarm)와 swarm 브랜치를 지우고 목록에서 뺀다. 저장소 폴더는 절대 지우지 않는다."""
+    p = q.get("p", "")
+    with LOCK:      # RLock이라 안에서 다시 잡아도 막히지 않는다. api_start/autogo와 엇갈리지 않게 확인부터 삭제까지 한 번에
+        c = load()
+        if p not in c["projects"]:
+            raise Bad("등록되지 않은 프로젝트")
+        if c["projects"][p].get("admin"):
+            raise Bad("Swarm 자신의 프로젝트는 지울 수 없어")
+        repo = Path(p)
+        d = runs_dir(repo)
+        if d.is_dir():
+            roots = [x for x in d.iterdir() if x.is_dir() and not x.is_symlink()]
+            if any(alive(r) or str(r) in CHATTING for r in roots):
+                raise Bad("실행 중인 작업이 있어서 지울 수 없어")
+            real, top = d.resolve(), repo.resolve()
+            if (real.parent != top.parent or real.name != f"{top.name}-swarm" or real == top or real in top.parents
+                    or d.is_symlink()):
+                raise Bad("잘못된 작업 폴더 경로")
+            for r in roots:
+                delete_one(repo, r)
+            try:
+                swarm.git(repo, "worktree", "prune", check=False)
+            except Exception:
+                pass
+            shutil.rmtree(real)
+        c = load()
+        c["projects"].pop(p, None)
+        save(c)
+    return {"deleted": p}
+
+
+# ---------- 터미널: 프로젝트 폴더에서 로그인 셸을 PTY로 띄운다 ----------
+TERMS, TERM_LOCK = {}, threading.Lock()
+TERM_MAX, TERM_BUF, TERM_IN = 4, 1 << 20, 64 * 1024
+
+
+def _term_reader(s):
+    """master fd를 읽어 버퍼에 쌓는다. 셸이 끝나거나(EOF/EIO) 닫히면 멈춘다."""
+    fd = s["fd"]
+    while not s["closed"]:
+        try:
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if not r:
+                continue
+            chunk = os.read(fd, 65536)
+        except (BlockingIOError, InterruptedError):
+            continue
+        except (OSError, ValueError):
+            break
+        if not chunk:
+            break
+        with s["lock"]:
+            buf = s["buf"]
+            buf += chunk
+            if len(buf) > TERM_BUF:
+                cut = len(buf) - TERM_BUF
+                del buf[:cut]
+                s["base"] += cut
+
+
+def _term_get(q):
+    with TERM_LOCK:
+        return TERMS.get(str(q.get("id", "")))
+
+
+def api_term_open(q):
+    cwd = project(q)
+    if not cwd.is_dir():
+        raise Bad("프로젝트 폴더가 없음")
+    with TERM_LOCK:
+        if sum(1 for s in TERMS.values() if not s["closed"]) >= TERM_MAX:
+            raise Bad("터미널은 4개까지")
+        master, slave = pty.openpty()
+        try:
+            p = subprocess.Popen([os.environ.get("SHELL", "/bin/zsh"), "-l"], cwd=str(cwd), start_new_session=True,
+                                 stdin=slave, stdout=slave, stderr=slave, env=dict(os.environ, TERM="dumb"))
+        except OSError as e:
+            os.close(master)
+            os.close(slave)
+            raise Bad(f"셸을 띄우지 못함: {e}")
+        os.close(slave)
+        os.set_blocking(master, False)
+        tid = secrets.token_hex(8)
+        s = {"p": p, "fd": master, "buf": bytearray(), "base": 0, "closed": False,
+             "lock": threading.Lock(), "wlock": threading.Lock()}
+        s["reader"] = threading.Thread(target=_term_reader, args=(s,), daemon=True)
+        TERMS[tid] = s
+    s["reader"].start()
+    return {"id": tid}
+
+
+def api_term_write(q):
+    s = _term_get(q)
+    data = q.get("data", "")
+    if not isinstance(data, str):
+        raise Bad("data는 문자열이어야 함")
+    b = data.encode("utf-8")
+    if len(b) > TERM_IN:
+        raise Bad("한 번에 64KB까지")
+    if not s:
+        raise Bad("닫힌 터미널")
+    with s["wlock"]:
+        deadline = time.time() + 5
+        while b:
+            if s["closed"]:
+                raise Bad("닫힌 터미널")
+            try:
+                n = os.write(s["fd"], b)
+                b = b[n:]
+            except BlockingIOError:
+                if time.time() > deadline:
+                    raise Bad("터미널이 입력을 받지 않음")
+                select.select([], [s["fd"]], [], 0.2)
+            except OSError:
+                raise Bad("닫힌 터미널")
+    return {}
+
+
+def _utf8_tail(b):
+    """끝에 잘린 UTF-8 글자가 있으면 그 바이트 수(다음 읽기로 미룬다)."""
+    for k in range(1, min(4, len(b)) + 1):
+        c = b[-k]
+        if c & 0xC0 == 0x80:
+            continue
+        need = 2 if c & 0xE0 == 0xC0 else 3 if c & 0xF0 == 0xE0 else 4 if c & 0xF8 == 0xF0 else 1
+        return k if need > k else 0
+    return 0
+
+
+def api_term_read(q):
+    try:
+        since = max(0, int(q.get("since", 0)))
+    except (TypeError, ValueError):
+        since = 0
+    s = _term_get(q)
+    if not s or s["closed"]:
+        return {"data": "", "next": since, "alive": False}
+    alive = s["p"].poll() is None
+    with s["lock"]:
+        base, end = s["base"], s["base"] + len(s["buf"])
+        start = min(max(since, base), end)
+        chunk = bytes(s["buf"][start - base:])
+    if alive:
+        hold = _utf8_tail(chunk)
+        if hold:
+            chunk, end = chunk[:-hold], end - hold
+    return {"data": chunk.decode("utf-8", errors="replace"), "next": end, "alive": alive}
+
+
+def _term_kill(p):
+    _term(p)
+    for sig in (signal.SIGHUP, signal.SIGKILL):
+        try:
+            p.wait(timeout=1)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(p.pid, sig)
+        except OSError:
+            pass
+    try:
+        p.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def term_close(tid):
+    with TERM_LOCK:
+        s = TERMS.pop(tid, None)
+        if not s or s["closed"]:
+            return
+        s["closed"] = True
+    _term_kill(s["p"])
+    s["reader"].join(timeout=2)
+    with s["wlock"], s["lock"]:
+        try:
+            os.close(s["fd"])
+        except OSError:
+            pass
+
+
+def api_term_close(q):
+    term_close(str(q.get("id", "")))
+    return {}
+
+
+def term_close_all():
+    with TERM_LOCK:
+        ids = list(TERMS)
+    for tid in ids:
+        try:
+            term_close(tid)
+        except Exception:
+            pass
+
+
 def api_quit(q):
     if CHATTING:
         raise Bad("답하는 중")
+    term_close_all()
     threading.Timer(0.3, SERVER[0].shutdown).start()
     return {}
 
 
 SERVER = []
-GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff}
+GET = {"usage": api_usage, "accounts": api_accounts, "svcicons": api_svcicons, "dirs": api_dirs, "plugins": api_plugins, "icons": api_icons, "crew": api_crew, "projects": api_projects, "run": api_run, "log": api_log, "diff": api_diff, "term_read": api_term_read}
 POST = {"finish_setup": api_finish_setup, "agent_save": api_agent_save, "agent_delete": api_agent_delete, "agent_order": api_agent_order, "upload": api_upload, "rollback": api_rollback, "order": api_order, "act": api_act, "connect": api_connect, "disconnect": api_disconnect, "add": api_add, "new_project": api_new_project, "remove": api_remove, "mcp_add": api_mcp_add, "mcp_remove": api_mcp_remove, "plan": api_plan, "start": api_start, "stop": api_stop, "chat": api_chat, "chat_cancel": api_chat_cancel, "quit": api_quit,
-        "rename": api_rename, "pin": api_pin, "delete": api_delete}
+        "rename": api_rename, "pin": api_pin, "delete": api_delete,
+        "project_rename": api_project_rename, "project_delete": api_project_delete,
+        "term_open": api_term_open, "term_write": api_term_write, "term_close": api_term_close}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1766,6 +2008,7 @@ def idle_exit(srv):
     while True:
         time.sleep(20)
         if time.time() - SEEN[0] > 300 and not CHATTING:
+            term_close_all()
             return srv.shutdown()
 
 
@@ -1866,6 +2109,8 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        term_close_all()
     try:
         if json.loads(LIVE.read_text()).get("token") == TOKEN:
             LIVE.unlink()

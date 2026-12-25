@@ -90,24 +90,65 @@ def base_order(role):
     return mine if ok else ROLES[role]
 
 
+def subs():
+    """화면에 저장된 구독 상태. {CLI: 상태} 깨진 JSON이나 dict가 아니면 빈 값."""
+    try:
+        c = json.loads(SETTINGS.read_text(encoding="utf-8")).get("subs")
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def usable(engine, saved=None):
+    """저장된 구독 상태로 이 엔진을 쓸 수 있는지. 로그인 확인 명령은 부르지 않는다."""
+    cli = ENGINES[engine][0]
+    if (subs() if saved is None else saved).get(cli) in ("missing", "api", "out"):
+        return False
+    return bool(shutil.which(cli))
+
+
 def tiers(role, first=()):
-    """역할의 실제 순서. 자동 조정이 켜져 있으면 남은 사용량을 반영한다. first는 맨 앞에 두고 싶은 엔진(계획의 담당 등)."""
+    """역할의 실제 순서. 쓸 수 없는 엔진은 빼고(모두 빠지면 그대로), 자동 조정이 켜져 있으면 남은 사용량을 반영한다.
+    first는 맨 앞에 두고 싶은 엔진(계획의 담당 등)."""
     base, auto = base_order(role), setting()[1]
+    saved = subs()
     if role == "review":
+        kept = [[e for e in t if usable(e, saved)] for t in base]
+        base = [t for t in kept if t] or base
         if not auto:
             return base
         data = quota._read()
         ranked = [[e for e, _, _ in quota.order(t, vendor, data)] for t in base]
         score = [min(i * quota.STEP + quota.pressure(data.get(vendor(e), {})) for e in t) for i, t in enumerate(base)]
         return [t for _, t in sorted(zip(score, ranked), key=lambda x: x[0])]
-    lst = list(dict.fromkeys([*first, *base]))
+    whole = list(dict.fromkeys([*first, *base]))
+    lst = [e for e in whole if usable(e, saved)] or whole
     if not auto:
         return lst
+    head = first[0] if first and first[0] in lst else None
     ranked = quota.order(lst, vendor)
-    if first and ranked[0][0] != first[0] and quota.pressure(quota._read().get(vendor(first[0]), {})) < 2:
+    if head and ranked[0][0] != head and quota.pressure(quota._read().get(vendor(head), {})) < 2:
         ranked = quota.order(lst[1:], vendor)      # 계획이 정한 담당은 막히지 않은 한 그대로 먼저
-        return [first[0]] + [e for e, _, _ in ranked]
+        return [head] + [e for e, _, _ in ranked]
     return [e for e, _, _ in ranked]
+
+
+OWNER = "owner: astra(기본, 약 70%) 또는 opus(약 30%: 동시성, 보안, 큰 설계 변경처럼 가장 까다로운 작업)."
+
+
+def owners():
+    """계획 owner 안내 문구와 처음 계획에서 허용할 구현 엔진. 저장된 구독 상태만 본다(모델 호출 없음)."""
+    ok = [e for e in ("astra", "opus") if usable(e)]
+    if len(ok) == 2:
+        return OWNER, tuple(BUILD)
+    if len(ok) == 1:
+        return f"owner: 모든 작업에 {ok[0]}(지금 쓸 수 있는 구현 엔진이 {ok[0]}뿐).", (ok[0],)
+    alt = [e for e in dict.fromkeys([*tiers("build"), *BUILD]) if usable(e)]
+    if not alt:
+        return OWNER, tuple(BUILD)
+    if len(alt) == 1:
+        return f"owner: 모든 작업에 {alt[0]}(지금 쓸 수 있는 구현 엔진이 {alt[0]}뿐).", (alt[0],)
+    return f"owner: {alt[0]}(기본) 또는 {', '.join(alt[1:])}(가장 까다로운 작업).", tuple(alt)
 
 
 # API 키가 환경변수에 있으면 구독 대신 API로 과금될 수 있어서 에이전트에게 넘기지 않는다.
@@ -865,11 +906,12 @@ def cmd_plan(args, repo):
             print("  정찰 없이 계획으로 진행")
     print("[계획]", flush=True)
     emit("phase", name="plan")
+    owner_text, builders = owners()
     who, plan = ask_tiers(tiers("plan"), f"""목표를 독립적으로 병합 가능한 작업으로 나눠. 코드는 쓰지 마.
 목표: {args.goal}
 - 작업은 꼭 필요한 만큼만(1개도 좋음, 최대 {args.max_tasks}개).
 - id: 소문자/숫자/하이픈.
-- owner: astra(기본, 약 70%) 또는 opus(약 30%: 동시성, 보안, 큰 설계 변경처럼 가장 까다로운 작업).
+- {owner_text}
 - paths: 수정할 파일이나 폴더. 와일드카드(*, ?) 대신 폴더로. [id] 같은 실제 폴더 이름은 그대로. 새 파일과 테스트 파일도 포함. 병렬 작업끼리 겹치지 않게.
 - 공유 인터페이스는 선행 작업으로 빼고 depends_on으로 연결.
 - acceptance: 테스트로 확인할 수 있는 조건.
@@ -884,7 +926,7 @@ def cmd_plan(args, repo):
         plan = {**{k: v for k, v in json.loads(old).items() if k != "tasks"}, **plan}
     out = root / "plan.json"
     out.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-    tasks = validate(plan, BUILD if not args.revise else tuple(ENGINES))
+    tasks = validate(plan, builders if not args.revise else tuple(ENGINES))
     emit("phase", name="planned")
     if not args.revise and re.search(r"노션|notion|깃헙|깃허브|github", args.goal, re.I) and not str(plan.get("context") or "").strip():
         why = "Claude가 계획을 맡지 못해서" if vendor(who) != "claude" else "맞는 자료를 읽지 못해서"
