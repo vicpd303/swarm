@@ -865,7 +865,7 @@ function termShow(k){const t=termOf(k);if(!t)return;renaming?.cancel();hideCtx()
  curTerm=k;document.body.classList.add('chat');termPaint();sideSig='';side();
  clearTimeout(termT);t.wait=400;termPoll(t);$('#tin').focus()}
 /* 대화 화면으로 돌아가기. 세션은 닫지 않는다 */
-function termHide(){if(!curTerm)return;curTerm=null;clearTimeout(termT);termPaint();sideSig='';side();if(stick)bottom()}
+function termHide(){if(!curTerm&&$('#term').hidden)return;curTerm=null;clearTimeout(termT);termPaint();sideSig='';side();if(stick)bottom()}
 /* 새 터미널: 서버에서 id를 받은 뒤에만 목록에 넣는다. 이름은 그 프로젝트 안에서 겹치지 않는 '터미널 N' */
 async function termNew(p){p=p||cur;if(!p){toast('프로젝트를 먼저 골라줘');return null}
  let r;try{r=await api('term_open',{p})}catch(e){toast(e.message);return null}
@@ -878,7 +878,7 @@ function termRename(k,name){const t=termOf(k);name=String(name||'').trim();if(!t
 async function termDelete(k){const t=termOf(k);if(!t)return;
  if(t.id!=null){try{await api('term_close',{id:t.id})}catch{}}
  const i=TERMS_UI.indexOf(t);if(i>=0)TERMS_UI.splice(i,1);saveTerms();
- if(curTerm===k){if(cur===t.p)termHide();else{curTerm=null;go(t.p)}}else{sideSig='';side()}}
+ if(curTerm===k){if(cur===t.p)termHide();else go(t.p)}else{sideSig='';side()}}
 function termSend(data){const t=termCur();if(!t||!t.id||t.dead)return;api('term_write',{id:t.id,data}).then(()=>{t.wait=400;if(t===termCur())termKick(400)},e=>toast(e.message))}
 $('#tx').append(ic('x'));$('#tx').onclick=()=>{if(curTerm)termDelete(curTerm)};$('#tclr').onclick=()=>{const t=termCur();if(t)t.out='';$('#tout').textContent='';$('#tin').focus()};
 $('#tin').onkeydown=e=>{const inp=e.target,TM=termCur();if(!TM||e.isComposing||e.keyCode===229)return;
