@@ -184,7 +184,7 @@ button,.f,#say,#find,.row,#menu label{transition:background-color var(--q),borde
 .pill:active:not(:disabled),.round:active:not(:disabled),.cmd:active{transform:scale(.95);transition-duration:var(--q),var(--q),var(--q),var(--m),.06s}
 .row:active,button.li:active,.ev:active{background:var(--hi)}
 button svg{transition:transform var(--m) var(--e)}
-#newb:hover svg{transform:rotate(90deg)}#plus[aria-expanded=true] svg{transform:rotate(135deg)}#send:hover:not(:disabled) svg{transform:translateY(-2px)}#back:hover svg,#where .round:hover:not(:disabled) svg{transform:translateX(-2px)}#addp:hover svg{transform:translateY(-1px) scale(1.06)}
+#newb:hover svg{transform:rotate(90deg)}#send:hover:not(:disabled) svg{transform:translateY(-2px)}#back:hover svg,#where .round:hover:not(:disabled) svg{transform:translateX(-2px)}#addp:hover svg{transform:translateY(-1px) scale(1.06)}
 .li[aria-expanded=false]:hover>svg:last-child,.ev[aria-expanded=false]:hover>svg:last-child,#dirs .li:hover>svg:last-child{transform:translateX(3px);color:var(--ink)}
 .ev{width:calc(100% + 16px);margin:0 -8px;padding:0 8px}.ev:hover{background:var(--card)}.steps .ev:hover{background:var(--hi)}
 .sec>button:not(.nm){border-radius:6px;height:32px}.sec>button:not(.nm):hover{background:var(--hi)}.sec>button:active{transform:scale(.92)}
@@ -224,10 +224,8 @@ html.mac #top{padding-top:48px}
 html.mac #bar{padding-top:40px;min-height:96px}
 html.mac body.solo #bar{padding-left:80px}
 @media(max-width:760px){html.mac #bar{padding-left:80px}}
-/* + 팝오버와 터미널. 간격은 4px 단위, 색은 변수만 */
-#plusmenu{position:fixed;z-index:3;width:240px;background:var(--card);border-radius:8px;padding:8px;box-shadow:0 12px 40px var(--background-deep);transform-origin:20px 100%;transition:opacity .14s,transform var(--m) var(--in),display .14s allow-discrete}
-@starting-style{#plusmenu:not([hidden]){opacity:0;transform:translateY(8px) scale(.96)}}
-#plusmenu button{width:100%;display:flex;gap:12px;align-items:center;min-height:40px;padding:0 8px;border-radius:4px;color:var(--ink)}#plusmenu button:hover{background:var(--hi)}#plusmenu svg{color:var(--dim)}
+/* 새 대화 시트의 '터미널' 소제목과 터미널. 간격은 4px 단위, 색은 변수만 */
+dialog .sub{display:block;margin:16px 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--dim)}
 #term{max-width:760px;width:100%;margin:0 auto;padding:0 24px 20px}
 #term .tb{display:flex;gap:8px;align-items:center;min-height:40px;padding:4px 4px 4px 12px;background:var(--card);border-radius:8px 8px 0 0}#term .tb b{font-weight:600;color:var(--ink)}
 #tcwd{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
@@ -251,12 +249,11 @@ html.mac body.solo #bar{padding-left:80px}
 <div id="bar"></div>
 <div id="agents"></div>
 <div id="feed" tabindex="-1"><div id="in" aria-live="polite"></div></div>
-<div id="dock"><div id="pending"></div><div id="agpick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="첨부 및 도구" title="첨부 및 도구" aria-haspopup="menu" aria-expanded="false"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><small>Enter 대기 · ⌘Enter 끊고 보내기</small><input type="file" id="pick" multiple hidden></div>
+<div id="dock"><div id="pending"></div><div id="agpick"></div><div id="atts" hidden></div><form id="say"><button type="button" class="round" id="plus" aria-label="파일이나 이미지 첨부" title="파일이나 이미지 첨부"></button><button type="button" id="who" aria-label="받는 모델과 옵션" aria-expanded="false"></button><textarea id="msg" rows="1" aria-label="메시지"></textarea><button class="round" id="send" aria-label="보내기"></button></form><small>Enter 대기 · ⌘Enter 끊고 보내기</small><input type="file" id="pick" multiple hidden></div>
 <div id="term" hidden><div class="tb"><b>터미널</b><small id="tcwd"></small><button type="button" id="tclr">지우기</button><button type="button" id="tx" aria-label="터미널 닫기" title="터미널 닫기"></button></div><pre id="tout" tabindex="0"></pre><div class="ti"><span aria-hidden="true">$</span><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="터미널 명령"></div></div>
 <div id="dropz" hidden><div><b>여기에 놓으면 첨부돼</b><small>이미지, 문서, 코드 파일. 하나에 20MB까지</small></div></div>
 <button class="round" id="down" aria-label="맨 아래로" title="맨 아래로" hidden></button>
 <div id="menu" hidden></div>
-<div id="plusmenu" role="menu" aria-label="첨부 및 도구" hidden></div>
 </section>
 <div id="ctx" role="menu" hidden></div><dialog id="dlg"></dialog><div id="toast" role="alert" popover="manual"></div>
 <script>
@@ -611,7 +608,8 @@ function newChat(){
  const option=(label,icon,onclick,path)=>h('button',{className:'li',onclick},ic(icon),h('span',{className:'t'},h('b',{},label),path&&h('small',{},path)));
  sheet('새 대화','프로젝트를 선택해.',[
   ...P.filter(p=>!p.admin).map(p=>option(p.name,'folder',()=>{$('#dlg').close();go(p.path,null)},p.path)),
-  option('폴더 열기','folder',openProject),option('빈 프로젝트','plus',blankProject)])}
+  option('폴더 열기','folder',openProject),option('빈 프로젝트','plus',blankProject),
+  ...(P.some(p=>!p.admin)?[h('small',{className:'sub'},'터미널'),...P.filter(p=>!p.admin).map(p=>option(p.name,'term',()=>{$('#dlg').close();go(p.path,null);termOpen()},p.path))]:[])])}
 function blankProject(){
  const input=h('input',{className:'f',placeholder:'untitled-N',pattern:'[A-Za-z0-9_\\-]*',autocomplete:'off'});
  const create=act(async()=>{const r=await api('new_project',{name:input.value});$('#dlg').close();await tick(true);go(r.path,null)});
@@ -827,13 +825,7 @@ function menu(on){const m=$('#menu');if(on)menuPos();m.hidden=!on;$('#who').setA
   ...(run&&D?.status!=='chat'?[]:[h('label',{},av('grok',1),h('span',{className:'k'},'먼저 Grok으로 정찰'),h('input',{type:'checkbox',checked:scout,onchange:e=>scout=e.target.checked}))]),h('button',{onclick:()=>{menu(false);usageSheet()}},h('span',{className:'av s test'},ic('link')),'구독과 사용량'),h('button',{onclick:()=>{menu(false);plugSheet()}},h('span',{className:'av s test'},ic('plug')),'플러그인 보기'),
   h('button',{onclick:()=>{menu(false);setup()}},h('span',{className:'av s test'},ic('dots')),'설정 다시 열기'))}
 $('#dlg').onclick=e=>{const b=$('#dlg').getBoundingClientRect();if(e.target===$('#dlg')&&e.detail&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))$('#dlg').close()};
-$('#who').onclick=()=>{hideCtx();menu($('#menu').hidden)};$('#plus').onclick=()=>{menu(false);hideCtx();plusMenu($('#plusmenu').hidden)};
-/* + 팝오버: 첨부와 터미널 */
-function plusMenu(on){const m=$('#plusmenu'),b=$('#plus');if(on){const r=b.getBoundingClientRect();m.style.left=Math.max(8,Math.min(r.left,innerWidth-248))+'px';m.style.bottom=(innerHeight-r.top+8)+'px'}
- m.hidden=!on;b.setAttribute('aria-expanded',String(!!on))}
-$('#plusmenu').append(
- h('button',{type:'button',role:'menuitem',onclick:()=>{plusMenu(false);$('#pick').click()}},ic('file'),'파일이나 이미지 첨부'),
- h('button',{type:'button',role:'menuitem',onclick:()=>{plusMenu(false);termOpen()}},ic('term'),'터미널'));
+$('#who').onclick=()=>{hideCtx();menu($('#menu').hidden)};$('#plus').onclick=()=>{menu(false);hideCtx();$('#pick').click()};
 /* 터미널: 프로젝트 폴더에서 셸 하나. 출력은 폴링으로 받아 ANSI 코드를 지우고 붙인다 */
 const TM={id:null,p:null,since:0,t:0,gen:0,busy:false,wait:400,dead:false,carry:'',out:'',hist:[],hi:0};
 const ANSI_RE='\\x1b\\[[0-?]*[ -/]*[@-~]|\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|\\x1b[PX^_][^\\x1b]*\\x1b\\\\|\\x1b[()*+#][0-9A-Za-z]|\\x1b[=>78DEHMNOZc\\\\]|\\x9b[0-?]*[ -/]*[@-~]';
@@ -885,10 +877,10 @@ document.addEventListener('dragenter',e=>{if(!hasFiles(e))return;e.preventDefaul
 document.addEventListener('dragover',e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect=cur?'copy':'none'}});
 document.addEventListener('dragleave',e=>{if(!hasFiles(e))return;if(--dragN<=0){dragN=0;$('#dropz').hidden=true}});
 document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();dragN=0;$('#dropz').hidden=true;attach([...e.dataTransfer.files])});
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#who'))menu(false);if(!e.target.closest('#plusmenu,#plus'))plusMenu(false);if(!e.target.closest('#ctx'))hideCtx()});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#who'))menu(false);if(!e.target.closest('#ctx'))hideCtx()});
 document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))hideCtx()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#plusmenu').hidden){plusMenu(false);$('#plus').focus()}menu(false);hideCtx()}});
-window.addEventListener('scroll',hideCtx,true);window.addEventListener('resize',()=>{hideCtx();plusMenu(false);if(!$('#menu').hidden)menuPos()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu(false);hideCtx()}});
+window.addEventListener('scroll',hideCtx,true);window.addEventListener('resize',()=>{hideCtx();if(!$('#menu').hidden)menuPos()});
 $('#msg').oninput=e=>{typed[key()]=e.target.value;grow()};
 const pending=new Map(),sending=new Set();
 function paintPending(){
