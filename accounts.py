@@ -3,11 +3,18 @@
 각 서비스의 공식 원격 MCP 서버에 OAuth(PKCE)로 로그인한다. 비밀번호는 서비스 웹사이트에서만 입력하고 스웜은 보지 않는다.
 받은 토큰은 이 컴퓨터의 ~/.swarm-accounts.json(본인만 읽기)에만 두고, 그 서비스 주소로만 보낸다.
 """
-import base64, contextlib, fcntl, hashlib, json, os, secrets, ssl, tempfile, time
+import base64, contextlib, hashlib, json, os, secrets, ssl, sys, tempfile, time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
+
+if sys.platform == "win32":
+    import msvcrt
+    fcntl = None
+else:
+    import fcntl
+    msvcrt = None
 
 SERVICES = {
     "notion": ("Notion", "https://mcp.notion.com/mcp"),
@@ -66,16 +73,34 @@ def _read():
 def _locked():
     """화면과 실행 중인 작업이 동시에 토큰을 갱신하면 한쪽이 무효가 되므로 한 번에 하나만."""
     fd = os.open(str(STORE) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    locked, m = False, None
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if sys.platform == "win32":
+            m = msvcrt if msvcrt is not None else __import__("msvcrt")
+            if os.fstat(fd).st_size == 0:
+                try:
+                    os.write(fd, b"\x00")
+                except OSError:
+                    pass
+            os.lseek(fd, 0, os.SEEK_SET)
+            m.locking(fd, m.LK_LOCK, 1)
+            locked = True
+        else:
+            f = fcntl if fcntl is not None else __import__("fcntl")
+            f.flock(fd, f.LOCK_EX)
         d = _read()
         yield d
         t = str(STORE) + ".tmp"
-        with os.fdopen(os.open(t, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump(d, f)
+        with os.fdopen(os.open(t, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fp:
+            json.dump(d, fp)
         os.replace(t, STORE)
     finally:
-        os.close(fd)
+        try:
+            if locked:
+                os.lseek(fd, 0, os.SEEK_SET)
+                m.locking(fd, m.LK_UNLCK, 1)
+        finally:
+            os.close(fd)
 
 
 def connected():
