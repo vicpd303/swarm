@@ -22,7 +22,6 @@ Claude Code, Codex, Antigravity(agy), Grok Build를 이미 쓰는 구독으로 �
 python3 swarm_ui.py ~/code/my-app
 ```
 
-
 ## Windows
 
 Windows용 실행 파일은 [Swarm.exe 바로 다운로드](https://github.com/vicpd303/swarm/releases/latest/download/Swarm.exe)에서 받는다. 릴리스 목록은 [Releases](https://github.com/vicpd303/swarm/releases/latest)에 있다.
